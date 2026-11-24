@@ -29,25 +29,104 @@ export async function pageUserApprovals(request, env, user) {
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
+  const url = new URL(request.url);
+  const selectedPart = url.searchParams.get("part") || "all";
+
   const allUsers = await env.DB.prepare(
-    `SELECT id, username, display_name, role, email_verified_at, created_at
+    `SELECT id, username, display_name, role, part, email_verified_at, created_at
        FROM techops_users
-      ORDER BY (email_verified_at IS NULL) DESC, created_at, id`
+      ORDER BY (email_verified_at IS NULL) DESC, part, created_at, id`
   ).all();
 
-  const blocked = new URL(request.url).searchParams.get("blocked");
-  const result = new URL(request.url).searchParams.get("result");
-  const notice = blocked === "self" ? L.cannotChangeSelfNotice
-    : result === "saved" ? L.memberSaved : result === "deleted" ? L.memberDeleted : null;
-  const noticeClass = blocked === "self" ? "notice-pill" : "notice-pill is-ok";
+  const blocked = url.searchParams.get("blocked");
+  const result = url.searchParams.get("result");
+  const error = url.searchParams.get("error");
+  let notice = blocked === "self" ? L.cannotChangeSelfNotice
+    : result === "saved" ? L.memberSaved
+    : result === "deleted" ? L.memberDeleted
+    : result === "created" ? (lang === "vi" ? "Đã tạo tài khoản thành công!" : "Account created successfully.")
+    : null;
+  if (!notice && error) {
+    notice = error === "duplicate_username" ? (lang === "vi" ? "Tên tài khoản đã tồn tại!" : "Username already exists.")
+      : error === "invalid_username" ? (lang === "vi" ? "Tên tài khoản không hợp lệ (tối thiểu 2 ký tự, không dấu cách)." : "Invalid username.")
+      : (lang === "vi" ? "Dữ liệu không hợp lệ (mật khẩu tối thiểu 8 ký tự)." : "Invalid input (password min 8 characters).");
+  }
+  const noticeClass = blocked === "self" || error ? "notice-pill is-danger" : "notice-pill is-ok";
 
   return html(renderUserApprovalsView({
     allUsers: allUsers.results,
+    selectedPart,
     notice,
     noticeClass,
     user,
     lang,
   }));
+}
+
+export async function handleAdminUserCreate(request, env, user) {
+  const lang = getLang(request, user);
+  const L = t(lang);
+  if (user.role !== "admin") return forbiddenResponse(user, lang, L);
+
+  const form = await request.formData();
+  const username = String(form.get("username") || "").trim().toLowerCase();
+  const displayName = String(form.get("display_name") || "").trim();
+  let password = String(form.get("password") || "").trim();
+  if (!password) password = "12345678";
+  const part = String(form.get("part") || "").trim();
+  const role = form.get("role") === "admin" ? "admin" : "member";
+
+  if (!isAllowedSignupEmail(username) || username.length > 100) {
+    return redirect("/admin/users?error=invalid_username");
+  }
+  if (!displayName || displayName.length > 100 || password.length < 8) {
+    return redirect("/admin/users?error=invalid_input");
+  }
+
+  const existing = await env.DB.prepare(`SELECT id FROM techops_users WHERE lower(username) = ?`).bind(username).first();
+  if (existing) {
+    return redirect("/admin/users?error=duplicate_username");
+  }
+
+  const { salt, hash } = await hashPassword(password);
+  await env.DB.prepare(
+    `INSERT INTO techops_users (username, password_hash, password_salt, display_name, role, part, email_verified_at)
+     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+  ).bind(username, hash, salt, displayName, role, part || null).run();
+
+  return redirect("/admin/users?result=created");
+}
+
+export async function handleAdminUserRemove(request, env, user, id) {
+  const lang = getLang(request, user);
+  const L = t(lang);
+  if (user.role !== "admin") return forbiddenResponse(user, lang, L);
+  if (String(user.id) === String(id)) return redirect("/admin/users?blocked=self");
+
+  const target = await env.DB.prepare(
+    `SELECT id, username, display_name, role FROM techops_users WHERE id = ?`
+  ).bind(id).first();
+  if (!target) return plainText(L.notFoundPlain, 404);
+
+  const statements = [];
+  for (const [table, column] of [
+    ["tech_task", "created_by"], ["tech_update", "author_id"],
+    ["tech_daily_report", "created_by"], ["tech_daily_item", "created_by"],
+    ["tech_daily_update", "author_id"], ["tech_report_log", "generated_by"],
+    ["tech_master_set", "owner_user_id"], ["tech_master_row", "created_by"],
+    ["tech_master_row", "updated_by"], ["tech_master_log", "actor_user_id"],
+    ["tech_lot_info", "imported_by"],
+  ]) {
+    statements.push(env.DB.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`).bind(id));
+  }
+  for (const table of ["techops_sessions", "techops_password_resets", "techops_email_verifications"]) {
+    statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(id));
+  }
+  statements.push(env.DB.prepare(`DELETE FROM techops_login_attempts WHERE username = ?`).bind(target.username));
+  statements.push(env.DB.prepare(`DELETE FROM techops_users WHERE id = ? AND id <> ?`).bind(id, user.id));
+
+  await env.DB.batch(statements);
+  return redirect("/admin/users?result=deleted");
 }
 
 export function memberAccountForm(request, user, target, action, error = null, status = 200) {
@@ -59,7 +138,7 @@ export async function handleMemberAccount(request, env, user, id, action) {
   const L = t(getLang(request));
   if (user.role !== "admin") return forbiddenResponse(user, getLang(request), L);
   const target = await env.DB.prepare(
-    `SELECT id, username, display_name, role FROM techops_users WHERE id = ?`
+    `SELECT id, username, display_name, role, part FROM techops_users WHERE id = ?`
   ).bind(id).first();
   if (!target) return plainText(L.notFoundPlain, 404);
   if (target.role !== "member" || String(target.id) === String(user.id)) return plainText(L.memberOnlyNotice, 403);
@@ -73,7 +152,8 @@ export async function handleMemberAccount(request, env, user, id, action) {
   if (action === "edit") {
     const username = String(form.get("username") || "").trim().toLowerCase();
     const displayName = String(form.get("display_name") || "").trim();
-    const values = { ...target, username, display_name: displayName };
+    const part = String(form.get("part") || "").trim() || null;
+    const values = { ...target, username, display_name: displayName, part };
     if (!isAllowedSignupEmail(username) || username.length > 254) return memberAccountForm(request, user, values, action, L.invalidDomain, 400);
     if (!displayName || displayName.length > 100) return memberAccountForm(request, user, values, action, L.checkInput, 400);
     const duplicate = await env.DB.prepare(`SELECT id FROM techops_users WHERE lower(username) = ? AND id <> ?`).bind(username, id).first();
@@ -84,7 +164,7 @@ export async function handleMemberAccount(request, env, user, id, action) {
       }
       statements.push(env.DB.prepare(`DELETE FROM techops_login_attempts WHERE username IN (?, ?) AND EXISTS (${eligible})`).bind(target.username, username, id, target.username));
     }
-    statements.push(env.DB.prepare(`UPDATE techops_users SET username = ?, display_name = ? WHERE id = (${eligible})`).bind(username, displayName, id, target.username));
+    statements.push(env.DB.prepare(`UPDATE techops_users SET username = ?, display_name = ?, part = ? WHERE id = (${eligible})`).bind(username, displayName, part, id, target.username));
     try {
       const results = await env.DB.batch(statements);
       if (results.at(-1).meta.changes !== 1) return plainText(L.memberOnlyNotice, 409);

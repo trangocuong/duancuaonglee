@@ -171,8 +171,10 @@ export function redirect(location, extraHeaders = {}) {
 }
 
 export function isAllowedSignupEmail(username) {
-  const re = new RegExp(`^[^\\s@]+@${SIGNUP_EMAIL_DOMAIN.replace(/\./g, "\\.")}$`, "i");
-  return re.test(username);
+  const str = String(username || "").trim();
+  if (str.length < 2 || str.length > 100) return false;
+  if (/\s/.test(str)) return false;
+  return /^[a-zA-Z0-9_.@+-]+$/.test(str);
 }
 
 // #endregion

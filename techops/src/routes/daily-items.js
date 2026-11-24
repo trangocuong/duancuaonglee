@@ -44,7 +44,7 @@ export async function pageDailyItems(request, env, user) {
   const statusValueCol = lang === "en" ? "COALESCE(v.value_en, v.value)" : lang === "vi" ? "COALESCE(v.value_vi, v.value)" : "v.value";
   let sql = `SELECT i.*,
       (SELECT ${statusValueCol} FROM tech_daily_update u JOIN tech_daily_update_value v ON v.update_id = u.id
-         JOIN tech_daily_field f ON f.id = v.field_id AND f.label = '상태'
+         JOIN tech_daily_field f ON f.id = v.field_id AND (f.label = '상태' OR f.label_en = 'Status' OR f.label_vi = 'Trạng thái')
         WHERE u.item_id = i.id ORDER BY u.report_date DESC, u.id DESC LIMIT 1) AS latest_status,
       (SELECT u.report_date FROM tech_daily_update u WHERE u.item_id = i.id ORDER BY u.report_date DESC, u.id DESC LIMIT 1) AS latest_date
     FROM tech_daily_item i WHERE 1=1`;
@@ -72,12 +72,21 @@ export async function pageDailyItems(request, env, user) {
     ...fields.flatMap((field) => field.options.map((option) => option.value)),
   ], lang) : new Map();
   const fixedItemFields = fields.filter(f => f.field_scope === "item" && f.label !== "업무구분" && f.label !== "Phân loại công việc");
+  const partField = fields.find(f => f.label === "소속부서" || f.label === "Bộ phận" || f.label === "부서" || f.label_vi === "Bộ phận" || f.label_en === "Department" || f.label === "Part");
+  const deptFieldName = partField ? `field_${partField.id}` : "part";
   const fixedItemInputs = fixedItemFields.map((field) => `
     <div><label>${escapeHtml(resolveFieldLabel(field, lang, fieldTranslations))}${field.is_required ? ' <span style="color:var(--danger)">*</span>' : ''}</label>
     ${renderFieldInput(field, L, "", optionValueById, lang, fieldTranslations, false)}</div>`).join("\n");
   const reportInputs = combinedEntry ? fields.map((field) => `
     <div><label>${escapeHtml(resolveFieldLabel(field, lang, fieldTranslations))}</label>
     ${renderFieldInput(field, L, "", optionValueById, lang, fieldTranslations, combinedEntry)}</div>`).join("\n") : "";
+
+  const activeUsersRes = await env.DB.prepare(
+    `SELECT id, username, display_name, part FROM techops_users
+      WHERE email_verified_at IS NOT NULL AND role = 'member' AND part IN ('SSD', 'Module')
+      ORDER BY display_name`
+  ).all();
+  const activeUsers = activeUsersRes?.results || [];
 
   const rows = items.results.map((it) => {
     const status = resolveOptionValue(it.latest_status || "-", lang, itemTranslations, true);
@@ -153,33 +162,56 @@ export async function pageDailyItems(request, env, user) {
       </table>
     </div>
     
-${combinedEntry ? "" : `  <dialog id="create-item-dialog" style="border:none;border-radius:12px;padding:0;max-width:560px;width:92vw;box-shadow:0 12px 32px rgba(0,0,0,0.35);background:var(--card-bg, #1a202c);color:inherit;">
+${combinedEntry ? "" : `  <dialog id="create-item-dialog" style="border:1px solid var(--border);border-radius:12px;padding:0;max-width:560px;width:92vw;box-shadow:0 16px 40px rgba(0,0,0,0.25);background:var(--surface);color:var(--text);">
     <style>
+      #create-item-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(2px);
+      }
       #create-item-dialog select, #create-item-dialog input, #create-item-dialog textarea {
         width: 100%;
-        padding: 8px 10px;
-        border-radius: 6px;
+        padding: 9px 12px;
+        border-radius: 8px;
         border: 1px solid var(--border);
-        background: var(--bg);
-        color: inherit;
+        background: var(--surface-2);
+        color: var(--text);
         box-sizing: border-box;
         font-size: 14px;
       }
+      #create-item-dialog select:focus, #create-item-dialog input:focus, #create-item-dialog textarea:focus {
+        border-color: var(--accent);
+        outline: none;
+        box-shadow: 0 0 0 3px var(--ring);
+      }
+      #create-item-dialog label {
+        font-weight: 600;
+        display: block;
+        margin-bottom: 5px;
+        color: var(--heading);
+        font-size: 13px;
+      }
     </style>
-    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="margin:0;font-size:16px;">✨ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : "새 일일업무 등록")}</h3>
-      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;padding:4px 8px;">✕</button>
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface);">
+      <h3 style="margin:0;font-size:16px;color:var(--heading);font-weight:700;">✨ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : "새 일일업무 등록")}</h3>
+      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);padding:4px 8px;border-radius:6px;line-height:1;" title="Đóng">✕</button>
     </div>
-    <form method="post" action="/daily-items/new" style="padding:20px;">
+    <form method="post" action="/daily-items/new" style="padding:20px;background:var(--surface);">
       <div style="display:flex;flex-direction:column;gap:14px;">
         ${fixedItemInputs}
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;">${escapeHtml(L.colTitle)} <span style="color:var(--danger)">*</span></label>
+          <label>${escapeHtml(L.colTitle)} <span style="color:var(--danger)">*</span></label>
           <input name="title" required placeholder="${escapeHtml(lang === "vi" ? "Ví dụ: Đánh giá FW NVMe SSD..." : "업무 제목을 입력하세요")}">
         </div>
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;">${escapeHtml(L.colAssignee)}</label>
-          <input value="${escapeHtml(user.display_name)}" readonly aria-readonly="true" style="background:rgba(255,255,255,0.05);">
+          <label>${escapeHtml(L.colAssignee)}</label>
+          <input value="${escapeHtml(user.display_name)}" readonly aria-readonly="true">
+        </div>
+        <div>
+          <label>${escapeHtml(lang === "vi" ? "Người cùng làm (Phụ)" : "Co-Assignee")}</label>
+          <select name="co_owner" id="create-item-co-owner">
+            <option value="">-- ${escapeHtml(lang === "vi" ? "Không có" : "None")} --</option>
+            ${activeUsers.map(u => `<option value="${escapeHtml(u.display_name)}" data-user-part="${escapeHtml(u.part || "")}">${escapeHtml(u.display_name)}${u.part ? ` (${u.part})` : ""}</option>`).join("")}
+          </select>
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;border-top:1px solid var(--border);padding-top:14px;">
@@ -187,6 +219,51 @@ ${combinedEntry ? "" : `  <dialog id="create-item-dialog" style="border:none;bor
         <button type="submit" class="daily-primary">${escapeHtml(lang === "vi" ? "Tạo & Tiếp tục" : L.submit)}</button>
       </div>
     </form>
+    <script>
+      (function() {
+        function syncAssigneesByDept() {
+          var dlg = document.getElementById('create-item-dialog');
+          if (!dlg) return;
+          var deptSel = dlg.querySelector('[name="${deptFieldName}"]') ||
+                        dlg.querySelector('[name="part"]') ||
+                        dlg.querySelector('[data-classification-level="0"]');
+          var coOwnerSel = dlg.querySelector('#create-item-co-owner');
+
+          function filter() {
+            var curDept = deptSel ? String(deptSel.value || '').trim() : '';
+            if (!coOwnerSel) return;
+            var hasSelectedVisible = false;
+            Array.prototype.forEach.call(coOwnerSel.options, function(opt) {
+              if (!opt.value) return;
+              var uPart = String(opt.getAttribute('data-user-part') || '').trim();
+              var match = curDept ? (uPart === curDept) : true;
+              opt.hidden = !match;
+              opt.style.display = match ? '' : 'none';
+              if (match && opt.selected) {
+                hasSelectedVisible = true;
+              }
+            });
+            if (!hasSelectedVisible && coOwnerSel.selectedOptions[0] && coOwnerSel.selectedOptions[0].hidden) {
+              var firstVisible = Array.prototype.find.call(coOwnerSel.options, function(o) { return !o.hidden; });
+              coOwnerSel.value = firstVisible ? firstVisible.value : '';
+            }
+          }
+
+          if (deptSel && !deptSel._hasAssigneeSync) {
+            deptSel.addEventListener('change', filter);
+            deptSel._hasAssigneeSync = true;
+          }
+          filter();
+        }
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', syncAssigneesByDept);
+        } else {
+          syncAssigneesByDept();
+        }
+        window.syncAssigneesByDepartment = syncAssigneesByDept;
+      })();
+    </script>
   </dialog>`}
     ${CASCADING_SELECT_SCRIPT}${combinedEntry ? dailyClassificationScript() + lotScript(lang) : ""}` }));
 }
@@ -206,7 +283,13 @@ export async function handleDailyItemCreate(request, env, user) {
   const part = combinedEntry ? classificationValue(DAILY_CLASSIFICATION_FIELDS[0]) : (formPart || "SSD");
   const rawCategory = combinedEntry ? classificationValue(DAILY_CLASSIFICATION_FIELDS[1]) : formCategory;
   const category = combinedEntry ? (rawCategory || null) : (WORK_CATEGORIES.includes(rawCategory) || (categoryField && categoryField.options.some(o => o.value === rawCategory)) ? rawCategory : (rawCategory || null));
-  const owner = String(user.display_name || "").trim() || null;
+  const requestedOwner = String(form.get("owner") || "").trim();
+  const validOwnerUser = requestedOwner ? await env.DB.prepare(`SELECT display_name FROM techops_users WHERE display_name = ?`).bind(requestedOwner).first() : null;
+  const selectedOwner = validOwnerUser ? validOwnerUser.display_name : String(user.display_name || user.username || "").trim();
+  const coOwner = String(form.get("co_owner") || "").trim();
+  const validCoUser = coOwner ? await env.DB.prepare(`SELECT display_name FROM techops_users WHERE display_name = ?`).bind(coOwner).first() : null;
+  const validCoOwner = validCoUser ? validCoUser.display_name : null;
+  const owner = (validCoOwner && validCoOwner !== selectedOwner) ? `${selectedOwner}, ${validCoOwner}` : (selectedOwner || null);
   if (!["SSD", "Module"].includes(part)) return redirect("/daily-reports");
 
   if (combinedEntry) {
@@ -276,7 +359,7 @@ export async function pageDailyItemDetail(request, env, user, id) {
       .join("");
     return `
     <div class="daily-history-entry">
-      <div class="daily-history-meta">${escapeHtml(u.report_date)} ${u.created_at ? `<span class="muted" style="font-size:12px;">(${u.created_at.slice(11, 16)})</span>` : ""} · ${escapeHtml(u.display_name || L.unknown)}</div>
+      <div class="daily-history-meta">📅 ${escapeHtml(u.report_date)} ${u.created_at ? `<span class="muted" style="font-size:12px;">(${u.created_at.slice(11, 16)})</span>` : ""} · <strong>${escapeHtml(lang === "vi" ? "Người nhập" : "Reporter")}:</strong> ${escapeHtml(u.display_name || L.unknown)}</div>
       <div class="daily-history-lines">${lines}</div>
       ${user.role === "admin" ? `<form method="post" action="/daily-items/${item.id}/updates/${u.id}/delete" data-confirm="${escapeHtml(L.deleteDailyUpdateConfirm)}" onsubmit="return confirm(this.dataset.confirm);">
         <button type="submit" class="danger small">${escapeHtml(L.deleteDailyUpdateBtn)}</button>
@@ -457,4 +540,4 @@ export async function handleDailyItemClose(request, env, user, id) {
   return redirect(`/daily-items/${id}`);
 }
 
-// #endregion
+// #endregion

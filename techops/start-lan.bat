@@ -1,9 +1,10 @@
 @echo off
-title TechOps LAN Server
+title TechOps LAN Server (Tu dong cap nhat code)
 cd /d "%~dp0"
 
 echo ==================================================================
 echo   Dang khoi dong May chu TechOps mang LAN noi bo...
+echo   Che do: Tu dong cap nhat code (Hot-Reload) + Tu phuc hoi
 echo ==================================================================
 echo.
 
@@ -16,10 +17,11 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-node server.mjs
+:loop
+echo [%date% %time%] May chu dang chay... (Sua code se tu reload)
+node --watch server.mjs
 
-if %errorlevel% neq 0 (
-    echo.
-    echo [LOI] May chu da dung lai voi ma loi %errorlevel%!
-    pause
-)
+echo.
+echo [THONG BAO] May chu da dung lai. Dang tu dong khoi dong lai sau 2 giay...
+timeout /t 2 >nul
+goto loop

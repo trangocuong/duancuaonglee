@@ -9,9 +9,9 @@ export const COMMON_DICTIONARY = {
     "vi": "Cài đặt ban đầu"
   },
   "displayName": {
-    "ko": "이름",
-    "en": "Name",
-    "vi": "Tên"
+    "ko": "이름 (담당자)",
+    "en": "Full Name",
+    "vi": "Họ và tên (Người phụ trách)"
   },
   "goToLogin": {
     "ko": "로그인",
@@ -139,14 +139,14 @@ export const COMMON_DICTIONARY = {
     "vi": "Vui lòng kiểm tra thông tin đã nhập (mật khẩu tối thiểu 8 ký tự)."
   },
   "domainNotice": {
-    "ko": "@hanyangdgtvina.com 이메일 주소로만 가입할 수 있습니다.",
-    "en": "Only @hanyangdgtvina.com email addresses can sign up.",
-    "vi": "Chỉ email @hanyangdgtvina.com mới có thể đăng ký."
+    "ko": "계정을 생성하여 시스템에 로그인하세요.",
+    "en": "Create an account to sign in and report work.",
+    "vi": "Đăng ký tài khoản để đăng nhập và báo cáo công việc."
   },
   "invalidDomain": {
-    "ko": "@hanyangdgtvina.com 이메일 주소만 가입할 수 있습니다.",
-    "en": "Only @hanyangdgtvina.com email addresses are allowed.",
-    "vi": "Chỉ cho phép email @hanyangdgtvina.com."
+    "ko": "아이디는 2자 이상 입력해 주세요 (공백 불가).",
+    "en": "Username must be at least 2 characters (no spaces).",
+    "vi": "Tên đăng nhập tối thiểu 2 ký tự (chữ, số hoặc email, không chứa khoảng trắng)."
   },
   "noAccountYet": {
     "ko": "계정이 없으신가요?",

@@ -93,6 +93,31 @@ export async function testNewFeatures({ check, env, db, adminHeaders, viewerHead
     check("non-admin does not see /daily-fields in subtabs", !htmlViewer.includes('href="/daily-fields"'));
     check("daily-reports includes #create-item-dialog modal", htmlViewer.includes('id="create-item-dialog"'));
     check("daily-reports includes cascading select script", htmlViewer.includes('data-depends-on'));
+
+    // Verify completed items are excluded from unreported and stale sections
+    let statusF = db.prepare("SELECT id FROM tech_daily_field WHERE label IN ('상태', 'Status')").get();
+    if (!statusF) {
+      statusF = { id: Number(db.prepare("INSERT INTO tech_daily_field (label, input_type, sort_order, field_scope) VALUES ('상태', 'select', 99, 'update')").run().lastInsertRowid) };
+    }
+    const testCompletedItemId = Number(db.prepare("INSERT INTO tech_daily_item (part, category, title, owner) VALUES ('SSD', '평가', 'TEST_COMPLETED_TASK_123', 'Tester')").run().lastInsertRowid);
+    const testUpdateId = Number(db.prepare("INSERT INTO tech_daily_update (item_id, report_date) VALUES (?, '2026-09-01')").run(testCompletedItemId).lastInsertRowid);
+    db.prepare("INSERT INTO tech_daily_update_value (update_id, field_id, value) VALUES (?, ?, 'COMPLETED')").run(testUpdateId, statusF.id);
+
+    const resCheckCompleted = await worker.fetch(new Request("https://x/daily-reports?date=2026-09-01", { headers: viewerHeaders }), env, {});
+    const htmlCheckCompleted = await resCheckCompleted.text();
+
+    const unreportedMatch = htmlCheckCompleted.match(/<summary>[^<]*(?:미보고|Mục chưa báo cáo)[^<]*<\/summary>([\s\S]*?)<\/details>/i);
+    const staleMatch = htmlCheckCompleted.match(/<summary>[^<]*(?:정체|trì trệ)[^<]*<\/summary>([\s\S]*?)<\/details>/i);
+
+    check("completed items are excluded from unreported and stale lists",
+      (!unreportedMatch || !unreportedMatch[1].includes("TEST_COMPLETED_TASK_123")) &&
+      (!staleMatch || !staleMatch[1].includes("TEST_COMPLETED_TASK_123"))
+    );
+
+    // Clean up test completed item
+    db.prepare("DELETE FROM tech_daily_update_value WHERE update_id = ?").run(testUpdateId);
+    db.prepare("DELETE FROM tech_daily_update WHERE id = ?").run(testUpdateId);
+    db.prepare("DELETE FROM tech_daily_item WHERE id = ?").run(testCompletedItemId);
   }
 
   // 5. Test Card Designer & 2 Distinct Field Setting Sections
@@ -132,5 +157,94 @@ export async function testNewFeatures({ check, env, db, adminHeaders, viewerHead
     if (productField && deptField) {
       check("Product field depends on Department field", productField.depends_on_field_id === deptField.id);
     }
+
+    // 6. Test that subsequent updates do not inherit progress fields from the initial update
+    const { attachFieldValues } = await import("../src/modules/daily/daily-helpers.js");
+    const testItemId = Number(db.prepare("INSERT INTO tech_daily_item (part, category, title, owner) VALUES ('SSD', '평가', 'ITEM_INHERIT_TEST', 'Tester')").run().lastInsertRowid);
+    const u1Id = Number(db.prepare("INSERT INTO tech_daily_update (item_id, report_date) VALUES (?, '2026-09-01')").run(testItemId).lastInsertRowid);
+    const u2Id = Number(db.prepare("INSERT INTO tech_daily_update (item_id, report_date) VALUES (?, '2026-09-02')").run(testItemId).lastInsertRowid);
+
+    const workField = db.prepare("SELECT id FROM tech_daily_field WHERE label IN ('작업내용', 'Work Details')").get();
+    if (workField && productField) {
+      // u1 has product (item-scope) and work details (update-scope)
+      db.prepare("INSERT INTO tech_daily_update_value (update_id, field_id, value) VALUES (?, ?, 'Initial Work Details')").run(u1Id, workField.id);
+      db.prepare("INSERT INTO tech_daily_update_value (update_id, field_id, value) VALUES (?, ?, 'SSD 1TB')").run(u1Id, productField.id);
+      // u2 only has status
+      const attached = await attachFieldValues(env, "vi", [{ id: u2Id, item_id: testItemId }]);
+      const u2Values = attached[0].fieldValues || [];
+      const hasWorkInU2 = u2Values.some(fv => fv.fieldId == workField.id || fv.key === "작업내용");
+      const hasProductInU2 = u2Values.some(fv => fv.fieldId == productField.id || fv.key === "제품" || fv.key === "Product");
+      check("subsequent update does not inherit progress field (작업내용)", !hasWorkInU2);
+      check("subsequent update inherits item-level field (Product)", hasProductInU2);
+    }
+
+    // Clean up
+    db.prepare("DELETE FROM tech_daily_update_value WHERE update_id IN (?, ?)").run(u1Id, u2Id);
+    db.prepare("DELETE FROM tech_daily_update WHERE id IN (?, ?)").run(u1Id, u2Id);
+    db.prepare("DELETE FROM tech_daily_item WHERE id = ?").run(testItemId);
+
+    // 7. Test that any username or email is allowed for signup
+    const { isAllowedSignupEmail } = await import("../src/utils/helpers.js");
+    check("isAllowedSignupEmail accepts simple username", isAllowedSignupEmail("leanh"));
+    check("isAllowedSignupEmail accepts username with numbers", isAllowedSignupEmail("cuong92"));
+    check("isAllowedSignupEmail accepts gmail", isAllowedSignupEmail("user@gmail.com"));
+    check("isAllowedSignupEmail accepts custom domain", isAllowedSignupEmail("user@mycompany.vn"));
+    check("isAllowedSignupEmail rejects invalid email", !isAllowedSignupEmail("bad user name") && !isAllowedSignupEmail("a"));
+
+    // 8. Test Admin quick user creation and department grouping
+    const resQuickUser = await worker.fetch(new Request("https://x/admin/users/create", {
+      method: "POST",
+      headers: { ...adminHeaders, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        username: "ssd_engineer1",
+        display_name: "Kỹ Sư SSD 1",
+        password: "password123",
+        part: "SSD",
+        role: "member"
+      })
+    }), env, {});
+    check("admin quick user creation redirects to /admin/users", resQuickUser.status === 302 && resQuickUser.headers.get("location")?.startsWith("/admin/users"));
+
+    const createdUser = db.prepare("SELECT * FROM techops_users WHERE username = ?").get("ssd_engineer1");
+    check("created user exists and is immediately verified", createdUser && createdUser.email_verified_at !== null);
+    check("created user has SSD part assigned", createdUser?.part === "SSD");
+
+    const resUsersSSD = await worker.fetch(new Request("https://x/admin/users?part=SSD", { headers: adminHeaders }), env, {});
+    const textUsersSSD = await resUsersSSD.text();
+    check("admin users SSD filter displays SSD badge and created user", textUsersSSD.includes("Kỹ Sư SSD 1") && textUsersSSD.includes("SSD"));
+
+    // 9. Test daily update author tracking (author_id)
+    const testAuthorItemId = Number(db.prepare("INSERT INTO tech_daily_item (part, category, title, owner) VALUES ('SSD', '평가', 'AUTHOR_TRACK_TEST', 'Kỹ Sư SSD 1')").run().lastInsertRowid);
+    const uAuthorId = Number(db.prepare("INSERT INTO tech_daily_update (item_id, report_date, author_id) VALUES (?, '2026-09-01', ?)").run(testAuthorItemId, 1).lastInsertRowid);
+
+    const updateRow = db.prepare(`
+      SELECT u.id, u.author_id, u_author.display_name AS author_name, i.owner
+      FROM tech_daily_update u
+      JOIN tech_daily_item i ON i.id = u.item_id
+      LEFT JOIN techops_users u_author ON u_author.id = u.author_id
+      WHERE u.id = ?
+    `).get(uAuthorId);
+    check("daily update stores reporter author_id", updateRow?.author_id === 1);
+    check("daily update joins reporter display_name", !!updateRow?.author_name);
+
+    // Clean up test rows
+    db.prepare("DELETE FROM tech_daily_update WHERE id = ?").run(uAuthorId);
+    db.prepare("DELETE FROM tech_daily_item WHERE id = ?").run(testAuthorItemId);
+    db.prepare("DELETE FROM techops_users WHERE username = ?").run("ssd_engineer1");
+
+    // 10. Test Admin removal endpoint (/admin/users/:id/remove)
+    const testAdmin2Id = Number(db.prepare("INSERT INTO techops_users (username, password_hash, password_salt, display_name, role, email_verified_at) VALUES ('admin_to_delete', 'h', 's', 'Admin to Delete', 'admin', datetime('now'))").run().lastInsertRowid);
+    const resRemoveAdmin = await worker.fetch(new Request(`https://x/admin/users/${testAdmin2Id}/remove`, {
+      method: "POST",
+      headers: adminHeaders
+    }), env, {});
+    check("admin can delete another admin via remove endpoint", resRemoveAdmin.status === 302 && resRemoveAdmin.headers.get("location") === "/admin/users?result=deleted");
+    check("admin user deleted from database", !db.prepare("SELECT id FROM techops_users WHERE id = ?").get(testAdmin2Id));
+
+    const resRemoveSelf = await worker.fetch(new Request(`https://x/admin/users/1/remove`, {
+      method: "POST",
+      headers: adminHeaders
+    }), env, {});
+    check("admin cannot delete self via remove endpoint", resRemoveSelf.status === 302 && resRemoveSelf.headers.get("location") === "/admin/users?blocked=self");
   }
 }

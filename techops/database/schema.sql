@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS techops_users (
   password_salt TEXT NOT NULL,
   display_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
+  part TEXT CHECK (part IN ('SSD', 'Module')),
   email_verified_at TEXT,
   preferred_lang TEXT DEFAULT 'ko',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

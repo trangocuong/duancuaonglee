@@ -101,7 +101,10 @@ export async function attachFieldValues(env, lang, updates) {
           WHERE u.id IN (SELECT MIN(u2.id) FROM tech_daily_update u2 WHERE u2.item_id IN (${itemIds.map(() => "?").join(",")}) GROUP BY u2.item_id)`
       ).bind(...itemIds).all();
       for (const row of firstRows.results) {
-        (firstValuesByItem[row.item_id] ||= {})[row.field_id] = row;
+        const field = fieldById[row.field_id];
+        if (field && field.field_scope === "item") {
+          (firstValuesByItem[row.item_id] ||= {})[row.field_id] = row;
+        }
       }
     } catch (_) {}
   }

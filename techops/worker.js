@@ -46,6 +46,7 @@ import {
 import {
   pageUserApprovals, handleMemberAccount, handleUserApprove,
   handleUserPasswordReset, handleUserPromote, handleUserDemote, handleUserRevoke,
+  handleAdminUserCreate, handleAdminUserRemove,
 } from "./src/routes/users.js";
 import { RETIRED_DAILY_FIELDS, handleLotInfoApi } from "./src/modules/lot/lot-info.js";
 import { handleLotTracker } from "./src/modules/lot/lot-tracker.js";
@@ -168,6 +169,10 @@ export default {
       const masterListMatch = path.match(/^\/master\/([A-Z][A-Z0-9_]*)$/);
       if (masterListMatch && method === "GET") return pageMasterList(request, env, user, masterListMatch[1]);
       if (path === "/admin/users" && method === "GET") return pageUserApprovals(request, env, user);
+      if (path === "/admin/users/create" && method === "POST") return await handleAdminUserCreate(request, env, user);
+
+      const userRemoveMatch = path.match(/^\/admin\/users\/(\d+)\/remove$/);
+      if (userRemoveMatch && method === "POST") return await handleAdminUserRemove(request, env, user, userRemoveMatch[1]);
 
       const memberAccountMatch = path.match(/^\/admin\/users\/(\d+)\/(edit|delete)$/);
       if (memberAccountMatch && (method === "GET" || method === "POST")) return await handleMemberAccount(request, env, user, memberAccountMatch[1], memberAccountMatch[2]);

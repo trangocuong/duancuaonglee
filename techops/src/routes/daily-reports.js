@@ -45,13 +45,19 @@ export async function pageDailyReports(request, env, user) {
   const loadLiveUpdatesForDate = async (date) => {
     if (!date) return [];
     const sql = selectedPart === "all"
-      ? `SELECT u.id, u.report_date, u.created_at, i.id AS item_id, i.part, i.category, i.title, i.owner
-           FROM tech_daily_update u JOIN tech_daily_item i ON i.id = u.item_id
+      ? `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+                u_author.display_name AS author_name
+           FROM tech_daily_update u
+           JOIN tech_daily_item i ON i.id = u.item_id
+           LEFT JOIN techops_users u_author ON u_author.id = u.author_id
           WHERE u.id IN (
             SELECT MAX(u2.id) FROM tech_daily_update u2 WHERE u2.report_date = ? GROUP BY u2.item_id
           ) ORDER BY i.part, i.category, i.title`
-      : `SELECT u.id, u.report_date, u.created_at, i.id AS item_id, i.part, i.category, i.title, i.owner
-           FROM tech_daily_update u JOIN tech_daily_item i ON i.id = u.item_id
+      : `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+                u_author.display_name AS author_name
+           FROM tech_daily_update u
+           JOIN tech_daily_item i ON i.id = u.item_id
+           LEFT JOIN techops_users u_author ON u_author.id = u.author_id
           WHERE u.id IN (
             SELECT MAX(u2.id) FROM tech_daily_update u2 JOIN tech_daily_item i2 ON i2.id = u2.item_id WHERE u2.report_date = ? AND i2.part = ? GROUP BY u2.item_id
           ) ORDER BY i.category, i.title`;
@@ -77,16 +83,27 @@ export async function pageDailyReports(request, env, user) {
   // 날짜와 무관하게 "지금" 기준으로 계산하되 선택한 파트에 맞춰 표시한다.
   const openItemsQuery = env.DB.prepare(
     `SELECT i.id, i.part, i.category, i.title, i.owner,
-        (SELECT MAX(u.report_date) FROM tech_daily_update u WHERE u.item_id = i.id) AS latest_date
+        (SELECT MAX(u.report_date) FROM tech_daily_update u WHERE u.item_id = i.id) AS latest_date,
+        (SELECT v.value FROM tech_daily_update u JOIN tech_daily_update_value v ON v.update_id = u.id
+           JOIN tech_daily_field f ON f.id = v.field_id AND (f.label = '상태' OR f.label_en = 'Status' OR f.label_vi = 'Trạng thái')
+          WHERE u.item_id = i.id ORDER BY u.report_date DESC, u.id DESC LIMIT 1) AS latest_status
        FROM tech_daily_item i WHERE i.closed_at IS NULL`
   ).all();
 
+  const activeUsersQuery = env.DB.prepare(
+    `SELECT id, username, display_name, part FROM techops_users
+      WHERE email_verified_at IS NOT NULL AND role = 'member' AND part IN ('SSD', 'Module')
+      ORDER BY display_name`
+  ).all();
+
   const { fields: allFields, optionValueById } = await loadDailyFields(env);
-  const [reports, liveUpdates, openItems] = await Promise.all([
+  const [reports, liveUpdates, openItems, activeUsersRes] = await Promise.all([
     reportsQuery,
     loadLiveUpdatesForDate(selectedDate),
     openItemsQuery,
+    activeUsersQuery,
   ]);
+  const activeUsers = activeUsersRes?.results || [];
 
   const actions = dailyAttentionItems(liveUpdates);
 
@@ -95,7 +112,13 @@ export async function pageDailyReports(request, env, user) {
   ).join("");
 
   const todayStr = businessDateString();
-  const scopedOpenItems = openItems.results.filter((item) => selectedPart === "all" || item.part === selectedPart);
+  const isCompletedItem = (it) => {
+    const s = it.latest_status;
+    return isDoneStatus(s) || s === "COMPLETED" || s === "완료" || s === "DONE" || s === "Hoàn thành";
+  };
+  const scopedOpenItems = openItems.results
+    .filter((item) => !isCompletedItem(item))
+    .filter((item) => selectedPart === "all" || item.part === selectedPart);
   const reportTextTranslations = await buildDisplayTranslationMap(env, [
     ...liveUpdates.map((update) => update.title),
     ...scopedOpenItems.map((item) => item.title),
@@ -123,8 +146,11 @@ export async function pageDailyReports(request, env, user) {
   if (selectedDate === todayStr && unreportedItems.length) {
     const unrepIds = unreportedItems.map((it) => it.id);
     const placeholders = unrepIds.map(() => "?").join(",");
-    const rolloverSql = `SELECT u.id, u.report_date, u.created_at, i.id AS item_id, i.part, i.category, i.title, i.owner
-          FROM tech_daily_update u JOIN tech_daily_item i ON i.id = u.item_id
+    const rolloverSql = `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+                u_author.display_name AS author_name
+          FROM tech_daily_update u
+          JOIN tech_daily_item i ON i.id = u.item_id
+          LEFT JOIN techops_users u_author ON u_author.id = u.author_id
          WHERE u.id IN (
            SELECT MAX(u2.id) FROM tech_daily_update u2 WHERE u2.item_id IN (${placeholders}) GROUP BY u2.item_id
          ) ORDER BY i.part, i.category, i.title`;
@@ -197,7 +223,8 @@ export async function pageDailyReports(request, env, user) {
           </div>
           <div class="daily-overview-meta">
             ${u.isUnreportedToday ? `<span class="status-pill" style="background:#fff3cd;color:#856404;border:1px solid #ffeeba;">⚠️ ${escapeHtml(lang === "vi" ? "Chưa cập nhật hôm nay" : "오늘 미보고")}</span>` : `<span class="status-pill ${statusClass}">${escapeHtml(status)}</span>`}
-            <span class="muted">${escapeHtml(L.colAssignee)} · ${escapeHtml(u.owner || "-")}</span>
+            <span class="muted">${escapeHtml(L.colAssignee)} · <strong>${escapeHtml(u.owner || "-")}</strong></span>
+            ${u.author_name && u.author_name !== u.owner ? `<span class="muted" style="font-size:12px;margin-left:4px;" title="Người thực tế gửi báo cáo">(${escapeHtml(lang === "vi" ? "Người nhập" : "Reporter")}: <strong>${escapeHtml(u.author_name)}</strong>)</span>` : ""}
             <span class="muted" style="font-size:12px;">🕒 ${escapeHtml(u.report_date)}${u.created_at ? ` (${u.created_at.slice(11, 16)})` : ""}</span>
           </div>
         </div>
@@ -297,6 +324,9 @@ export async function pageDailyReports(request, env, user) {
       <td>${escapeHtml(item.latest_date || "-")}</td>
     </tr>`).join("");
 
+  const partField = allFields.find(f => f.label === "소속부서" || f.label === "Bộ phận" || f.label === "부서" || f.label_vi === "Bộ phận" || f.label_en === "Department" || f.label === "Part");
+  const deptFieldName = partField ? `field_${partField.id}` : "part";
+
   const fixedFields = allFields.filter(f => f.field_scope === "item");
   const fixedInputs = fixedFields.map(f => `
     <div>
@@ -306,33 +336,60 @@ export async function pageDailyReports(request, env, user) {
   `).join("");
 
   const modalHtml = `
-  <dialog id="create-item-dialog" style="border:none;border-radius:12px;padding:0;max-width:560px;width:92vw;box-shadow:0 12px 32px rgba(0,0,0,0.35);background:var(--card-bg, #1a202c);color:inherit;">
+  <dialog id="create-item-dialog" style="border:1px solid var(--border);border-radius:12px;padding:0;max-width:560px;width:92vw;box-shadow:0 16px 40px rgba(0,0,0,0.25);background:var(--surface);color:var(--text);">
     <style>
+      #create-item-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(2px);
+      }
       #create-item-dialog select, #create-item-dialog input, #create-item-dialog textarea {
         width: 100%;
-        padding: 8px 10px;
-        border-radius: 6px;
+        padding: 9px 12px;
+        border-radius: 8px;
         border: 1px solid var(--border);
-        background: var(--bg);
-        color: inherit;
+        background: var(--surface-2);
+        color: var(--text);
         box-sizing: border-box;
         font-size: 14px;
       }
+      #create-item-dialog select:focus, #create-item-dialog input:focus, #create-item-dialog textarea:focus {
+        border-color: var(--accent);
+        outline: none;
+        box-shadow: 0 0 0 3px var(--ring);
+      }
+      #create-item-dialog label {
+        font-weight: 600;
+        display: block;
+        margin-bottom: 5px;
+        color: var(--heading);
+        font-size: 13px;
+      }
     </style>
-    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="margin:0;font-size:16px;">✨ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : "새 일일업무 등록")}</h3>
-      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;padding:4px 8px;">✕</button>
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface);">
+      <h3 style="margin:0;font-size:16px;color:var(--heading);font-weight:700;">✨ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : "새 일일업무 등록")}</h3>
+      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);padding:4px 8px;border-radius:6px;line-height:1;" title="Đóng">✕</button>
     </div>
-    <form method="post" action="/daily-items/new" style="padding:20px;">
+    <form method="post" action="/daily-items/new" style="padding:20px;background:var(--surface);">
       <div style="display:flex;flex-direction:column;gap:14px;">
         ${fixedInputs}
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;">${escapeHtml(L.colTitle)} <span style="color:var(--danger)">*</span></label>
+          <label>${escapeHtml(L.colTitle)} <span style="color:var(--danger)">*</span></label>
           <input name="title" required placeholder="${escapeHtml(lang === "vi" ? "Ví dụ: Đánh giá FW NVMe SSD..." : "업무 제목을 입력하세요")}">
         </div>
-        <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;">${escapeHtml(L.colAssignee)}</label>
-          <input value="${escapeHtml(user.display_name)}" readonly aria-readonly="true" style="background:rgba(255,255,255,0.05);">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label>${escapeHtml(L.colAssignee)} (Chính) <span style="color:var(--danger)">*</span></label>
+            <select name="owner" id="create-item-owner">
+              ${activeUsers.map(u => `<option value="${escapeHtml(u.display_name)}" ${u.display_name === (user.display_name || user.username) ? "selected" : ""} data-user-part="${escapeHtml(u.part || '')}">${escapeHtml(u.display_name)}${u.part ? ` (${u.part})` : ""}</option>`).join("") || `<option value="${escapeHtml(user.display_name || user.username)}">${escapeHtml(user.display_name || user.username)}</option>`}
+            </select>
+          </div>
+          <div>
+            <label>${escapeHtml(lang === "vi" ? "Người cùng làm (Phụ)" : "Co-Assignee")}</label>
+            <select name="co_owner" id="create-item-co-owner">
+              <option value="">-- ${escapeHtml(lang === "vi" ? "Không có" : "None")} --</option>
+              ${activeUsers.map(u => `<option value="${escapeHtml(u.display_name)}" data-user-part="${escapeHtml(u.part || "")}">${escapeHtml(u.display_name)}${u.part ? ` (${u.part})` : ""}</option>`).join("")}
+            </select>
+          </div>
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;border-top:1px solid var(--border);padding-top:14px;">
@@ -340,6 +397,54 @@ export async function pageDailyReports(request, env, user) {
         <button type="submit" class="daily-primary">${escapeHtml(lang === "vi" ? "Tạo & Tiếp tục" : L.submit)}</button>
       </div>
     </form>
+    <script>
+      (function() {
+        function syncAssigneesByDept() {
+          var dlg = document.getElementById('create-item-dialog');
+          if (!dlg) return;
+          var deptSel = dlg.querySelector('[name="${deptFieldName}"]') ||
+                        dlg.querySelector('[name="part"]') ||
+                        dlg.querySelector('[data-classification-level="0"]');
+          var ownerSel = dlg.querySelector('#create-item-owner');
+          var coOwnerSel = dlg.querySelector('#create-item-co-owner');
+
+          function filter() {
+            var curDept = deptSel ? String(deptSel.value || '').trim() : '';
+            [ownerSel, coOwnerSel].forEach(function(sel) {
+              if (!sel) return;
+              var hasSelectedVisible = false;
+              Array.prototype.forEach.call(sel.options, function(opt) {
+                if (!opt.value) return;
+                var uPart = String(opt.getAttribute('data-user-part') || '').trim();
+                var match = curDept ? (uPart === curDept) : true;
+                opt.hidden = !match;
+                opt.style.display = match ? '' : 'none';
+                if (match && opt.selected) {
+                  hasSelectedVisible = true;
+                }
+              });
+              if (!hasSelectedVisible && sel.selectedOptions[0] && sel.selectedOptions[0].hidden) {
+                var firstVisible = Array.prototype.find.call(sel.options, function(o) { return !o.hidden; });
+                sel.value = firstVisible ? firstVisible.value : '';
+              }
+            });
+          }
+
+          if (deptSel && !deptSel._hasAssigneeSync) {
+            deptSel.addEventListener('change', filter);
+            deptSel._hasAssigneeSync = true;
+          }
+          filter();
+        }
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', syncAssigneesByDept);
+        } else {
+          syncAssigneesByDept();
+        }
+        window.syncAssigneesByDepartment = syncAssigneesByDept;
+      })();
+    </script>
   </dialog>`;
 
   return html(layout({
@@ -347,7 +452,7 @@ export async function pageDailyReports(request, env, user) {
     ${dailyWorkSubtabs(L, "report", user)}
     <header class="daily-heading">
       <div><h2>${escapeHtml(L.dailyReportsHeading)}</h2><p class="muted no-print">${escapeHtml(U.intro)}</p></div>
-      <a class="daily-primary no-print" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects();">+ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : U.write)}</a>
+      <a class="daily-primary no-print" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">+ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : U.write)}</a>
     </header>
     <div class="card daily-toolbar no-print">
       <form method="get" action="/daily-reports" class="daily-filter">
@@ -370,7 +475,7 @@ export async function pageDailyReports(request, env, user) {
       <p class="muted">${escapeHtml(selectedDate || "")} · ${totalCount} ${escapeHtml(U.count)} ${actions.length ? ` · <a class="no-print" href="#daily-attention">${escapeHtml(L.actionRequired)} (${actions.length})</a>` : ""}</p>
       <button type="button" class="secondary no-print" onclick="window.print()">${escapeHtml(L.printBtn)}</button>
     </div>
-    ${sections || `<div class="card daily-empty"><h3>${escapeHtml(U.empty)}</h3><p class="muted">${escapeHtml(U.emptyHelp)}</p><a class="daily-primary" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects();">${escapeHtml(U.write)}</a></div>`}
+    ${sections || `<div class="card daily-empty"><h3>${escapeHtml(U.empty)}</h3><p class="muted">${escapeHtml(U.emptyHelp)}</p><a class="daily-primary" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">${escapeHtml(U.write)}</a></div>`}
     <details id="daily-attention" class="card daily-followup no-print" ${actions.length ? "open" : ""}>
       <summary>${escapeHtml(L.actionRequired)} (${actions.length})</summary>
       ${actions.length ? `<div style="overflow-x:auto;"><table>

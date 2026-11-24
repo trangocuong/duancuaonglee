@@ -18,16 +18,19 @@ validation-runs/
 *.tmp
 
 # Local SQLite databases (preview will recreate on first run)
+*.db
+*.db-*
 techops/techops_local.db
 techops/techops_local.db-journal
 techops/techops_local.db-wal
 techops/techops_local.db-shm
 techops/backups/
-techops/backups/
 New folder/
 *.zip
+*.msi
 
-# OS generated
+# IDE & OS generated
+.vscode/
 .DS_Store
 Thumbs.db
 

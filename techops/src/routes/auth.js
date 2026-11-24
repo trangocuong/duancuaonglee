@@ -39,6 +39,9 @@ export const RESET_TOKEN_TTL_MINUTES = 30;
 export const EMAIL_VERIFY_TOKEN_TTL_MINUTES = 60 * 24;
 
 export function isClientIpAllowed(request, env) {
+  if (env?.LAN_MODE || env?.ALLOW_ALL_IPS || process.env?.ALLOW_ALL_IPS) {
+    return true;
+  }
   const allowed = env?.MEMBER_LOGIN_ALLOWED_IPS || MEMBER_LOGIN_ALLOWED_IPS;
   if (!allowed || allowed.length === 0) return true;
   const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("x-forwarded-for") || "";

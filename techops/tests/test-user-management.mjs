@@ -47,7 +47,7 @@ export async function testUserManagement({ db, env, check, adminHeaders }) {
 
   const goodValues = { username: account().username, display_name: '변경 이름' };
   for (const values of [
-    { ...goodValues, username: 'bad@example.com' }, { ...goodValues, username: 'two@@hanyangdgtvina.com' },
+    { ...goodValues, username: 'bad user name' }, { ...goodValues, username: 'x' },
     { ...goodValues, username: 'ACCOUNT-OTHER@hanyangdgtvina.com' },
     { ...goodValues, display_name: '   ' }, { ...goodValues, display_name: '가'.repeat(101) },
   ]) check('invalid or duplicate account fields rejected without changes', (await call('edit', { method: 'POST', values })).status === 400 && JSON.stringify(account()) === initial);
@@ -91,28 +91,32 @@ export async function testUserManagement({ db, env, check, adminHeaders }) {
   const rowId = insert("INSERT INTO tech_master_row(set_id,row_key,data_json,created_by,updated_by) VALUES(?,'account-test','{}',?,?)", setId, id, id);
   const logId = insert("INSERT INTO tech_master_log(set_id,row_id,action,actor_user_id) VALUES(?,?,'INSERT',?)", setId, rowId, id);
   db.prepare("INSERT INTO tech_lot_info(lot_id,data_json,source_filename,imported_by) VALUES('ACCOUNT-TEST-LOT','{}','test.xlsx',?)").run(id);
-  const refs = [['tech_task','created_by',taskId],['tech_update','author_id',updateId],['tech_daily_item','created_by',dailyId],['tech_daily_update','author_id',dailyUpdateId],['tech_daily_report','created_by',archiveId],['tech_report_log','generated_by',reportId],['tech_master_set','owner_user_id',setId],['tech_master_row','created_by',rowId],['tech_master_row','updated_by',rowId],['tech_master_log','actor_user_id',logId]];
+  const refs = [['tech_task', 'created_by', taskId], ['tech_update', 'author_id', updateId], ['tech_daily_item', 'created_by', dailyId], ['tech_daily_update', 'author_id', dailyUpdateId], ['tech_daily_report', 'created_by', archiveId], ['tech_report_log', 'generated_by', reportId], ['tech_master_set', 'owner_user_id', setId], ['tech_master_row', 'created_by', rowId], ['tech_master_row', 'updated_by', rowId], ['tech_master_log', 'actor_user_id', logId]];
   addCredentials();
   db.exec(`CREATE TRIGGER fail_account_delete BEFORE DELETE ON techops_users WHEN OLD.id=${id} BEGIN SELECT RAISE(ABORT, 'injected account delete failure'); END;`);
   response = await call('delete', { method: 'POST', values: { confirm_delete: 'yes' } });
-  check('delete failure rolls back all business reference and credential changes', response.status === 500 && !!account() && credentialsExist() && refs.every(([table,col,row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === id)
+  check('delete failure rolls back all business reference and credential changes', response.status === 500 && !!account() && credentialsExist() && refs.every(([table, col, row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === id)
     && db.prepare("SELECT imported_by FROM tech_lot_info WHERE lot_id='ACCOUNT-TEST-LOT'").get().imported_by === id);
   db.exec('DROP TRIGGER fail_account_delete');
 
   // Simulate a promotion after target lookup and before the D1 transaction.
   for (const action of ['edit', 'delete']) {
-    const raceEnv = { ...env, DB: { prepare: sql => env.DB.prepare(sql), batch: async statements => {
-      db.prepare("UPDATE techops_users SET role='admin' WHERE id=?").run(id);
-      return env.DB.batch(statements);
-    } } };
+    const raceEnv = {
+      ...env, DB: {
+        prepare: sql => env.DB.prepare(sql), batch: async statements => {
+          db.prepare("UPDATE techops_users SET role='admin' WHERE id=?").run(id);
+          return env.DB.batch(statements);
+        }
+      }
+    };
     response = await call(action, { method: 'POST', database: raceEnv, values: { username: 'race@hanyangdgtvina.com', display_name: 'race', confirm_delete: 'yes' } });
-    check(`concurrent promotion prevents ${action} and preserves dependencies`, response.status === 409 && account().username === 'account-final@hanyangdgtvina.com' && credentialsExist() && refs.every(([table,col,row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === id));
+    check(`concurrent promotion prevents ${action} and preserves dependencies`, response.status === 409 && account().username === 'account-final@hanyangdgtvina.com' && credentialsExist() && refs.every(([table, col, row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === id));
     db.prepare("UPDATE techops_users SET role='member' WHERE id=?").run(id);
   }
   response = await call('delete', { method: 'POST', values: { confirm_delete: 'yes' } });
   check('admin can permanently delete a member with business history', response.status === 302 && response.headers.get('location') === '/admin/users?result=deleted' && !account());
   check('deleted member sessions and auth tokens cascade', ['techops_sessions', 'techops_password_resets', 'techops_email_verifications'].every(table => !db.prepare(`SELECT 1 FROM ${table} WHERE user_id=?`).get(id)) && !db.prepare("SELECT 1 FROM techops_login_attempts WHERE username='account-final@hanyangdgtvina.com'").get());
-  check('all business rows remain and account references are detached', refs.every(([table,col,row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === null)
+  check('all business rows remain and account references are detached', refs.every(([table, col, row]) => db.prepare(`SELECT ${col} AS owner FROM ${table} WHERE id=?`).get(row)?.owner === null)
     && db.prepare("SELECT imported_by FROM tech_lot_info WHERE lot_id='ACCOUNT-TEST-LOT'").get().imported_by === null);
   check('business content, owner names, and nested values survive deletion', db.prepare('SELECT owner FROM tech_task WHERE id=?').get(taskId).owner === '최종 이름'
     && db.prepare('SELECT content FROM tech_update WHERE id=?').get(updateId).content === '보존 진행'

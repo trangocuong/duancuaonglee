@@ -35,6 +35,9 @@ try {
   db.exec("ALTER TABLE tech_daily_field ADD COLUMN field_scope TEXT NOT NULL DEFAULT 'update';");
   db.exec("ALTER TABLE tech_daily_field ADD COLUMN card_position TEXT NOT NULL DEFAULT 'body';");
 } catch (e) {}
+try {
+  db.exec("ALTER TABLE techops_users ADD COLUMN part TEXT;");
+} catch (e) {}
 
 
 if (isNewDb) {
@@ -119,6 +122,7 @@ const env = {
   },
   LAN_MODE: true,
   ALLOW_LAN_IPS: true,
+  ALLOW_ALL_IPS: true,
   REQUIRE_ADMIN_APPROVAL: true,
 };
 

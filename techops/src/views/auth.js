@@ -48,12 +48,12 @@ export function renderSignupView({ notice, error, lang }) {
       <p class="muted">${escapeHtml(L.domainNotice)}</p>
       ${notice ? `<p class="muted">${escapeHtml(notice)}</p>` : ""}
       <form method="post" action="/signup">
-        <label>${escapeHtml(L.username)} (${escapeHtml(L.emailLabel)})</label>
-        <input name="username" type="email" required autofocus placeholder="name@${SIGNUP_EMAIL_DOMAIN}">
+        <label>${escapeHtml(L.username)}</label>
+        <input name="username" type="text" required autofocus placeholder="${lang === 'vi' ? 'Tên tài khoản (ví dụ: leanh, cuong, hoặc email)' : (lang === 'en' ? 'Username or email' : '아이디 또는 이메일')}">
         <label>${escapeHtml(L.displayName)}</label>
-        <input name="display_name" required>
+        <input name="display_name" required placeholder="${lang === 'vi' ? 'Ví dụ: Lê Anh, Phạm Quang, Nguyễn Văn A...' : (lang === 'en' ? 'e.g. John Doe' : '예: 홍길동')}">
         <label>${escapeHtml(L.password)}</label>
-        <input name="password" type="password" required minlength="8">
+        <input name="password" type="password" required minlength="8" placeholder="${lang === 'vi' ? 'Tối thiểu 8 ký tự' : (lang === 'en' ? 'Minimum 8 characters' : '8자 이상')}">
         ${error ? `<div class="err">${escapeHtml(error)}</div>` : ""}
         <div style="margin-top:16px;"><button type="submit">${escapeHtml(L.signupBtn)}</button></div>
       </form>
