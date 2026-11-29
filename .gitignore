@@ -25,7 +25,6 @@ techops/techops_local.db-journal
 techops/techops_local.db-wal
 techops/techops_local.db-shm
 techops/backups/
-New folder/
 *.zip
 *.msi
 
