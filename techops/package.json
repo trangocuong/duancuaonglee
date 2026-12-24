@@ -14,7 +14,7 @@
     "db:backup": "node scripts/backup-db.mjs",
     "preview": "node preview.mjs",
     "dev": "node preview.mjs",
-    "verify": "node --check server.mjs && node --check worker.js && node tests/test.mjs && node tests/local-i18n.mjs && node tests/backups.mjs && node evaluation/test.mjs && node tests/lan.mjs && node lot-tracker/test/build.mjs && node lot-tracker/report/engine/test-runid-port.mjs && node lot-tracker/trace/test/test-regression.cjs && node lot-tracker/trace/test/test-property.cjs",
+    "verify": "node --check server.mjs && node --check worker.js && node tests/test.mjs && node tests/local-i18n.mjs && node tests/backups.mjs && node evaluation/test.mjs && node evaluation/entry-test.mjs && node tests/lan.mjs && node lot-tracker/test/build.mjs && node lot-tracker/report/engine/test-runid-port.mjs && node lot-tracker/trace/test/test-regression.cjs && node lot-tracker/trace/test/test-property.cjs",
     "pack:offline": "node scripts/package-offline.mjs"
   },
   "engines": {

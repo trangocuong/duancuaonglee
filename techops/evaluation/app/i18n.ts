@@ -1,6 +1,8 @@
 export type Language = "vi" | "en" | "ko";
 
-const en: Record<string,string> = {"Tạo đánh giá sản phẩm mới":"Create new product evaluation",
+const en: Record<string,string> = {
+"Chưa phân bộ phận":"Unassigned","LOT đã tồn tại:":"Existing LOT:", "Tối đa 500 LOT.":"Maximum 500 LOTs.", "Kiểm tra LOT trùng hoặc thiếu Part No. / LOT.":"Duplicate LOT or missing Part No. / LOT.",
+"Tạo đánh giá sản phẩm mới":"Create new product evaluation",
 "Cài đặt đánh giá":"Evaluation settings","Quản lý danh mục dùng trong biểu mẫu.":"Manage catalogs used in forms.",
 "Nhập danh sách LOT":"Enter LOT list","Thêm danh sách":"Add list","Thêm và lấy MES":"Add and fetch MES",
 "Làm mới MES":"Refresh MES","Đang tải MES…":"Loading MES…","Mã sản phẩm mới":"New product code","Tên sản phẩm":"Product name",
@@ -17,7 +19,9 @@ const en: Record<string,string> = {"Tạo đánh giá sản phẩm mới":"Creat
   "Danh sách tài khoản":"Account list","yêu cầu đang chờ duyệt":"requests pending approval","Chờ duyệt":"Pending","Đã duyệt":"Approved","Từ chối":"Rejected","Chỉ xem":"Viewer","Người cập nhật":"Editor","Duyệt":"Approve","Admin":"Admin","Đăng xuất":"Sign out"
 };
 
-const ko: Record<string,string> = {"Tạo đánh giá sản phẩm mới":"신제품 평가 생성",
+const ko: Record<string,string> = {
+"Chưa phân bộ phận":"미분류","LOT đã tồn tại:":"기존 LOT:", "Tối đa 500 LOT.":"최대 500 LOT.", "Kiểm tra LOT trùng hoặc thiếu Part No. / LOT.":"중복 LOT 또는 Part No. / LOT 누락을 확인하세요.",
+"Tạo đánh giá sản phẩm mới":"신제품 평가 생성",
 "Cài đặt đánh giá":"평가 설정","Quản lý danh mục dùng trong biểu mẫu.":"양식에서 사용하는 목록을 관리합니다.",
 "Nhập danh sách LOT":"LOT 목록 입력","Thêm danh sách":"목록 추가","Thêm và lấy MES":"추가 및 MES 조회",
 "Làm mới MES":"MES 새로고침","Đang tải MES…":"MES 로딩 중","Mã sản phẩm mới":"새 제품 코드","Tên sản phẩm":"제품 이름",
@@ -37,7 +41,7 @@ const ko: Record<string,string> = {"Tạo đánh giá sản phẩm mới":"신�
 // Labels introduced in v75 that were absent from its original language map.
 Object.assign(ko, {
   "Quyền đánh giá":"평가 권한 관리", "Thiết lập quyền xem và cập nhật đánh giá cho tài khoản của hệ thống.":"사이트 계정의 평가 조회·수정 권한을 설정합니다.",
-  "Update báo cáo 1K · 2K · 5K · 10K":"1K · 2K · 5K · 10K 보고 관리",
+  "Update báo cáo 1K · 2K · 3K · 5K · 10K":"1K · 2K · 3K · 5K · 10K 보고 관리",
   "TỔNG QUAN ĐÁNH GIÁ SẢN PHẨM MỚI":"신제품 평가 종합 현황", "⌕ Tìm kiếm & Lọc":"⌕ 검색 · 필터",
   "Tiến độ đánh giá sản phẩm mới":"신제품 평가 진행 현황", "Tổng hợp theo Eval Type":"평가 유형별 집계",
   "Tổng hợp tình trạng phê duyệt":"승인 상태별 집계", "TỶ LỆ THEO STATUS":"상태별 비율", "TỶ LỆ PHÊ DUYỆT":"승인 비율",
@@ -45,7 +49,7 @@ Object.assign(ko, {
   "Chọn hoặc nhập No.":"평가번호 선택 또는 입력", "Các loại đánh giá còn lại":"기타 평가 유형",
   "Chọn hoặc nhập No. có dữ liệu DOE để xem chi tiết đánh giá sản phẩm mới.":"DOE 데이터가 있는 평가번호를 선택하면 신제품 평가 상세를 표시합니다.",
   "＋ Nhập thủ công":"＋ 수동 등록", "⇧ Nhập file Excel":"⇧ Excel 가져오기", "⇩ Xuất báo cáo":"⇩ 보고서 내보내기",
-  "＋ Tạo Lot báo cáo 1K · 2K · 5K · 10K":"＋ 1K · 2K · 5K · 10K 보고 등록", "Tìm kiếm & lọc":"검색 · 필터",
+  "＋ Tạo Lot báo cáo 1K · 2K · 3K · 5K · 10K":"＋ 1K · 2K · 3K · 5K · 10K 보고 등록", "Tìm kiếm & lọc":"검색 · 필터",
   "▽ Tìm kiếm & lọc":"▽ 검색 · 필터", "⌕ Tìm kiếm":"⌕ 검색", "Reset ↻":"초기화 ↻", "Chọn product":"제품 선택",
   "Ngày kế hoạch":"계획일", "Thao tác":"작업", "bản ghi / trang":"건 / 페이지", "của":"/", "bản ghi":"건",
   "↑ Update See Lot":"↑ SEE LOT 업데이트", "Nhập nhiều file SEE Lot":"SEE LOT 파일 여러 개 가져오기", "Nhập nhiều SEE Lot":"SEE LOT 여러 개 가져오기",
@@ -56,7 +60,7 @@ Object.assign(ko, {
 Object.assign(en, {
   "Quyền đánh giá":"Evaluation permissions", "Thiết lập quyền xem và cập nhật đánh giá cho tài khoản của hệ thống.":"Set evaluation read and update permissions for site accounts.",
   "＋ Nhập thủ công":"＋ Manual entry", "⇧ Nhập file Excel":"⇧ Import Excel", "⇩ Xuất báo cáo":"⇩ Export report",
-  "＋ Tạo Lot báo cáo 1K · 2K · 5K · 10K":"＋ Create 1K · 2K · 5K · 10K report", "Tìm kiếm & lọc":"Search & filters",
+  "＋ Tạo Lot báo cáo 1K · 2K · 3K · 5K · 10K":"＋ Create 1K · 2K · 3K · 5K · 10K report", "Tìm kiếm & lọc":"Search & filters",
   "⌕ Tìm kiếm":"⌕ Search", "Chọn product":"Select product", "Ngày kế hoạch":"Plan date", "Thao tác":"Actions", "bản ghi / trang":"rows per page",
 });
 // 2026-10-02: labels, notices and API messages that were still shown in Vietnamese on the
@@ -64,10 +68,9 @@ Object.assign(en, {
 // Each entry is [Korean, English].
 const added: Record<string,[string,string]> = {
   "Đánh giá sản phẩm mới":["신제품 평가","New product evaluation"],
-  "Update báo cáo 1K · 2K · 10K":["1K · 2K · 10K 보고 관리","1K · 2K · 10K report updates"],
+  "Update báo cáo 1K · 2K · 3K · 5K · 10K":["1K · 2K · 3K · 5K · 10K 보고 관리","1K · 2K · 3K · 5K · 10K report updates"],
   "TỔNG QUAN ĐÁNH GIÁ SẢN PHẨM MỚI":["신제품 평가 종합 현황","NEW PRODUCT EVALUATION OVERVIEW"],
-  "Theo dõi chuỗi DOE → PFQ → PRQ → FQ → 1K → 2K → 10K theo từng No.":["평가번호별 DOE → PFQ → PRQ → FQ → 1K → 2K → 10K 진행을 추적합니다.","Track the DOE → PFQ → PRQ → FQ → 1K → 2K → 10K chain for each No."],
-  "Update báo cáo 1K · 2K · 5K · 10K":["1K · 2K · 5K · 10K 보고 관리","1K · 2K · 5K · 10K report updates"],
+  "Theo dõi chuỗi DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K theo từng No.":["평가번호별 DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K 진행을 추적합니다.","Track the DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K chain for each No."],
   "Dán lịch sử Lot và tự động tổng hợp dữ liệu theo từng công đoạn.":["Lot 이력을 붙여 넣으면 공정별 데이터를 자동으로 집계합니다.","Paste lot history to summarize data by process automatically."],
   "Không thể lưu báo cáo.":["보고서를 저장할 수 없습니다.","Could not save the report."],
   "Không thể xóa báo cáo.":["보고서를 삭제할 수 없습니다.","Could not delete the report."],
@@ -107,8 +110,8 @@ const added: Record<string,[string,string]> = {
   "Mở thông tin chi tiết đánh giá":["평가 상세 정보 열기","Open evaluation details"],
   "Trạng thái:":["상태:","Status:"],
   "Tiến độ đánh giá theo No.":["평가번호별 진행 현황","Progress by evaluation No."],
-  "Mỗi No. được sắp xếp DOE → PFQ → PRQ → FQ → 1K → 2K → 10K":["평가번호마다 DOE → PFQ → PRQ → FQ → 1K → 2K → 10K 순서로 표시합니다","Each No. is ordered DOE → PFQ → PRQ → FQ → 1K → 2K → 10K"],
-  "DOE, PFQ, PRQ, FQ, 1K, 2K và 10K sản phẩm":["DOE, PFQ, PRQ, FQ, 1K, 2K, 10K 제품","DOE, PFQ, PRQ, FQ, 1K, 2K and 10K products"],
+  "Mỗi No. được sắp xếp DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K":["평가번호마다 DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K 순서로 표시합니다","Each No. is ordered DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K"],
+  "DOE, PFQ, PRQ, FQ, 1K, 2K và 10K sản phẩm":["DOE, PFQ, PRQ, FQ, 1K, 2K, 3K, 5K, 10K 제품","DOE, PFQ, PRQ, FQ, 1K, 2K and 10K products"],
   "Chọn số No.":["평가번호 선택","Select No."],
   "Thông tin chung":["기본 정보","General information"],
   "Không có No. đánh giá phù hợp.":["조건에 맞는 평가번호가 없습니다.","No matching evaluation No."],
@@ -124,7 +127,7 @@ const added: Record<string,[string,string]> = {
   "Bộ lọc":["필터","Filters"],
   "Tổng đánh giá":["전체 평가","Total evaluations"],
   "Ma trận đánh giá":["평가 매트릭스","Evaluation matrix"],
-  "Theo thứ tự DOE → PFQ → PRQ → FQ → 1K → 2K → 10K":["DOE → PFQ → PRQ → FQ → 1K → 2K → 10K 순서","In order DOE → PFQ → PRQ → FQ → 1K → 2K → 10K"],
+  "Theo thứ tự DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K":["DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K 순서","In order DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K"],
   "Chưa bắt đầu":["시작 전","Not started"],
   "Lot hiện tại":["현재 Lot","Current lot"],
   "Chưa có đánh giá":["평가 없음","No evaluation"],
@@ -153,7 +156,7 @@ const added: Record<string,[string,string]> = {
   "bản ghi / trang":["건 / 페이지","rows per page"],
   "Tạo Lot mới":["새 Lot 등록","Create new lot"],
   "Không tìm thấy báo cáo phù hợp.":["조건에 맞는 보고서가 없습니다.","No matching reports."],
-  "Chưa có báo cáo 1K · 2K · 5K · 10K.":["등록된 1K · 2K · 5K · 10K 보고가 없습니다.","No 1K · 2K · 5K · 10K reports yet."],
+  "Chưa có báo cáo 1K · 2K · 3K · 5K · 10K.":["등록된 1K · 2K · 3K · 5K · 10K 보고가 없습니다.","No 1K · 2K · 3K · 5K · 10K reports yet."],
   "Tạo mới":["신규 생성","Created"],
   "Đang đăng nhập...":["로그인 중...","Signing in..."],
   "Đang gửi...":["전송 중...","Sending..."],
@@ -181,7 +184,7 @@ const added: Record<string,[string,string]> = {
   "Chưa có dữ liệu công đoạn":["공정 데이터 없음","No process data yet"],
   "Đang chờ hoàn thành RDT TEST":["RDT TEST 완료 대기 중","Waiting for RDT TEST to finish"],
   "Bổ sung Track In / Track Out cho các công đoạn tiếp theo chưa cập nhật.":["아직 입력하지 않은 다음 공정의 Track In / Track Out을 추가합니다.","Add Track In / Track Out for the following processes not yet updated."],
-  "Tạo Lot báo cáo 1K · 2K · 5K · 10K và nhập dữ liệu theo từng công đoạn.":["1K · 2K · 5K · 10K 보고 Lot을 만들고 공정별 데이터를 입력합니다.","Create a 1K · 2K · 5K · 10K report lot and enter data for each process."],
+  "Tạo Lot báo cáo 1K · 2K · 3K · 5K · 10K và nhập dữ liệu theo từng công đoạn.":["1K · 2K · 3K · 5K · 10K 보고 Lot을 만들고 공정별 데이터를 입력합니다.","Create a 1K · 2K · 3K · 5K · 10K report lot and enter data for each process."],
   "Chọn hoặc kéo thả nhiều file SEE Lot trong một lần":["SEE LOT 파일을 선택하거나 끌어 놓으세요.","Select or drag several SEE LOT files at once"],
   "Nhập nhiều file SEE Lot":["SEE LOT 파일 여러 개 가져오기","Import several SEE LOT files"],
   "Đang đọc...":["읽는 중...","Reading..."],

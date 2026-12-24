@@ -11,7 +11,11 @@ export async function evaluationMes(request,env,user) {
   const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='qeval_mes_snapshot'").first();
   const cached=exists?(await env.DB.prepare('SELECT * FROM qeval_mes_snapshot').all()).results.filter(r=>ids.includes(r.lot_id)):[];
   const byId=new Map(cached.map(r=>[r.lot_id,r]));
-  if(request.method==='GET')return Response.json({summaries:cached.map(r=>JSON.parse(r.data_json))});
+  const present=()=>({configured:Boolean(env.MES_URL),summaries:ids.flatMap(id=>{
+   const row=byId.get(id);
+   return row?[{...JSON.parse(row.data_json),syncedAt:row.synced_at}]:[];
+  })});
+  if(request.method==='GET')return Response.json(present());
   if(request.method!=='POST')return Response.json({error:'Method not allowed'},{status:405});
   const force=new URL(request.url).searchParams.has('refresh');
   const due=ids.filter(id=>force||!byId.has(id)||Date.now()-Date.parse(byId.get(id).synced_at)>=3600000);
@@ -24,7 +28,7 @@ export async function evaluationMes(request,env,user) {
     await env.DB.batch(fresh.map(s=>env.DB.prepare('INSERT INTO qeval_mes_snapshot VALUES(?,?,?) ON CONFLICT(lot_id) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at').bind(s.lotId,JSON.stringify(s),now)));
     for(const s of fresh)byId.set(s.lotId,{data_json:JSON.stringify(s),synced_at:now});
    }
-   return Response.json({summaries:[...byId.values()].map(r=>JSON.parse(r.data_json))});
+   return Response.json(present());
   }catch(error){return Response.json({error:error.message},{status:502});}
  }
  if(new URL(request.url).searchParams.has('batch') && request.method==='POST'){
@@ -38,12 +42,12 @@ export async function evaluationMes(request,env,user) {
  }
  const evaluationId=new URL(request.url).searchParams.get('evaluationId');
  if(evaluationId){
-  if(user.role!=='admin' && permission?.status!=='approved')return Response.json({error:'Forbidden'},{status:403});
+  if(user.role!=='admin' && permission && permission.status!=='approved')return Response.json({error:'Forbidden'},{status:403});
   const row=await env.DB.prepare('SELECT lot_no FROM qeval_evaluations WHERE id=?').bind(Number(evaluationId)).first();
   if(!row)return Response.json({error:'LOT not found'},{status:404});
   const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='qeval_mes_snapshot'").first();
   const cached=exists?await env.DB.prepare('SELECT * FROM qeval_mes_snapshot WHERE lot_id=?').bind(row.lot_no).first():null;
-  if(request.method==='GET')return Response.json({summary:cached?JSON.parse(cached.data_json):null,syncedAt:cached?.synced_at||''});
+  if(request.method==='GET')return Response.json({configured:Boolean(env.MES_URL),summary:cached?JSON.parse(cached.data_json):null,syncedAt:cached?.synced_at||''});
   if(request.method!=='POST')return Response.json({error:'Method not allowed'},{status:405});
   if(cached && Date.now()-Date.parse(cached.synced_at)<3600000 && !new URL(request.url).searchParams.has('refresh'))return Response.json({summary:JSON.parse(cached.data_json),syncedAt:cached.synced_at});
   try{

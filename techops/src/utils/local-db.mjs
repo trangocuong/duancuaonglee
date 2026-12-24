@@ -76,6 +76,19 @@ export function openLocal(preview = false) {
       if (preview) db.exec(sql("database/demo-seed.sql"));
     }
     migrate(db);
+    // Existing records remain in the original workspace until classified by their owners.
+    for (const table of ["qeval_evaluations","qeval_mass_evaluation_reports"]) {
+      const columns = db.prepare("PRAGMA table_info("+table+")").all();
+      for (const [name, value] of [["link_key",""],["targets","[]"]]) {
+        if (columns.length && !columns.some(c=>c.name===name))
+          db.exec("ALTER TABLE "+table+" ADD "+name+(name==="link_key" ? " TEXT" : " TEXT NOT NULL DEFAULT '"+value+"'"));
+      }
+    }
+    const schema = sql("evaluation/schema.sql").split("CREATE TABLE IF NOT EXISTS tech_eval_permissions")[0];
+    for (const part of ["mdl","ssd"]) {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(part+"_qeval_evaluations"))
+        db.exec(schema.replace(/\b(qeval_|evaluations_lot_no_unique)/g,part+"_$1"));
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS tech_eval_permissions (user_id INTEGER PRIMARY KEY REFERENCES techops_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('editor','viewer')), status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','pending','rejected')), approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
     db.runAudited = installAudit(db);
     db.exec("COMMIT");

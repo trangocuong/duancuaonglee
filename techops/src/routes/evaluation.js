@@ -25,6 +25,7 @@ export function evaluationAsset(request, user) {
 export function pageEvaluation(request, user) {
   const lang = getLang(request, user), requested = new URL(request.url).searchParams.get("section") || "overview";
   const sections = ["overview", "list", "new-product", "mass-report", "history", "reports"];
+  if(user.role==="admin") sections.push("settings");
   const section = sections.includes(requested) ? requested : "overview";
   // The frame fills the space under the fixed header so only the evaluation document scrolls.
   // While a Q-EVAL dialog is open the frame covers the whole window; dialogs are wider than the

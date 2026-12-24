@@ -43,6 +43,7 @@ export async function lookupMesLots(input, env, fetcher = fetch) {
     const events = rows.map(r => ({eventName:r.EVENT_NAME,dateTime:r.EVENT_TMSTP,qty:r.CHIP_QTY,step:r.STEP_SEQ,eqp:r.EQP_ID,line:r.CUR_LINE_ID,operator:r.EVENT_USER_ID,changedItem:r.CHG_ATTR_NAME || '',changedValues:r.RELATED_LOT_ID || r.CHG_ATTR_VALS || '',changedQty:r.EVENT_CHIP_QTY,comment:r.EVENT_COMMENT_VALS || r.EVENT_COMMENT || ''}));
     const summary = summarizeLotEvents(events,`${lotId}.xls`,rows[0]?.PROD_ID || '');
     summary.lotId = lotId;
+    summary.currentStep = events.find(event=>event.step)?.step || "";
     summaries.push(summary);
     for (const row of rows) if (row.EVENT_NAME === 'Merge' && row.PARENT_EVENT_OBJECT_ID && row.RELATED_LOT_ID && Number(row.CHIP_QTY) === 0) {
       if (!/^[A-Z0-9_-]{1,60}$/.test(row.RELATED_LOT_ID)) throw Error('Invalid related LOT');

@@ -1,5 +1,6 @@
+import { links } from '../../lib/links';
 import { asc, eq } from "drizzle-orm";
-import { getDb } from "../../../db";
+import { getContext, getDb } from "../../../db";
 import { evaluationLogs, evaluations, evaluationTimeline } from "../../../db/schema";
 import { authError, requireRole } from "../../lib/authz";
 
@@ -101,10 +102,16 @@ export async function POST(request: Request) {
     const requestedStatus = clean(payload.status, 50);
     const statusReason = clean(payload.statusReason, 500);
     if (!evaluationType) throw new Error("Eval Type không hợp lệ.");
-    if (!product) throw new Error("Vui lòng nhập Product.");
+    const targets=JSON.parse(links(payload).targets||"[]");
+    const independent=/LINE|EQUIPMENT|EQP|MACHINE/i.test(String(payload.classification));
+    if (!product && !(independent && (lane||targets.length))) throw new Error("Vui lòng nhập Product.");
     if (!lotNo) throw new Error("Vui lòng nhập SMT Lot hoặc Lot Current.");
     if (!quantity) throw new Error("Q'ty phải lớn hơn 0.");
-    if (lane && !LANES.includes(lane)) throw new Error("Lane không hợp lệ.");
+    if (lane && !LANES.includes(lane)) {
+      const {env}=getContext(request);
+      const valid=await env.DB.prepare("SELECT 1 FROM qeval_catalog WHERE kind='lane' AND active=1 AND upper(label)=?").bind(lane).first();
+      if(!valid) throw new Error("Lane không hợp lệ.");
+    }
     const planDateText = clean(payload.planDateIn, 30);
     const planDateIn = parsePlanDate(planDateText);
     if (planDateText && !planDateIn) {
@@ -224,6 +231,7 @@ export async function POST(request: Request) {
     const [existingEvaluation] = evaluationId
       ? await db.select().from(evaluations).where(eq(evaluations.id, evaluationId))
       : await db.select().from(evaluations).where(eq(evaluations.lotNo, lotNo));
+    if (!evaluationId && existingEvaluation && payload.createOnly) throw new Error("LOT đã tồn tại: "+lotNo);
     if (evaluationId && !existingEvaluation) throw new Error("Không tìm thấy Lot cần cập nhật.");
     const existingTimeline = existingEvaluation
       ? await db.select().from(evaluationTimeline).where(eq(evaluationTimeline.evaluationId, existingEvaluation.id)).orderBy(asc(evaluationTimeline.sequence))
@@ -233,6 +241,7 @@ export async function POST(request: Request) {
     const existingNoteParts = (existingEvaluation?.note ?? "").split(" · ").filter((part) => part && !part.startsWith("SMT Lot:") && !part.startsWith("Manual Steps:") && !part.startsWith("Status Reason:") && !part.startsWith("Split Lots:") && part !== "Nguồn: Nhập thủ công");
     const latestQuantities = [...stages].reverse().find((item) => item.input !== null && item.output !== null);
     const evaluationValues = {
+      ...links(payload),
       evaluationNo: clean(payload.evaluationNo, 50),
       evaluationType,
       evaluationContent: clean(payload.classification, 300),

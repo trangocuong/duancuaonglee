@@ -65,27 +65,30 @@ export const NAV_DICTIONARY = {
   "taskMenuLabels": {
     "ko": {
       "overview": "종합 현황",
+      "settings": "평가 설정",
       "list": "평가 목록",
       "new-product": "신제품 평가",
-      "mass-report": "1K · 2K · 5K · 10K 보고",
+      "mass-report": "1K · 2K · 3K · 5K · 10K 보고",
       "history": "업데이트 이력",
       "reports": "보고서 · 통계",
       "users": "평가 권한 관리"
     },
     "en": {
       "overview": "Overview",
+      "settings": "Evaluation settings",
       "list": "Evaluation List",
       "new-product": "New Product Evaluation",
-      "mass-report": "1K · 2K · 5K · 10K Reports",
+      "mass-report": "1K · 2K · 3K · 5K · 10K Reports",
       "history": "Update History",
       "reports": "Reports & Statistics",
       "users": "Evaluation Permissions"
     },
     "vi": {
       "overview": "Tổng quan",
+      "settings": "Cài đặt đánh giá",
       "list": "Danh sách đánh giá",
       "new-product": "Đánh giá sản phẩm mới",
-      "mass-report": "Báo cáo 1K · 2K · 5K · 10K",
+      "mass-report": "Báo cáo 1K · 2K · 3K · 5K · 10K",
       "history": "Lịch sử cập nhật",
       "reports": "Báo cáo & Thống kê",
       "users": "Quyền đánh giá"

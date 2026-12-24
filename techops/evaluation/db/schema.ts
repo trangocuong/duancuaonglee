@@ -3,6 +3,8 @@ import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const evaluations = sqliteTable("qeval_evaluations", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  linkKey: text("link_key"),
+  targets: text("targets").notNull().default("[]"),
   evaluationNo: text("evaluation_no").notNull().default(""),
   evaluationType: text("evaluation_type").notNull(),
   evaluationContent: text("evaluation_content").notNull().default(""),
@@ -52,6 +54,8 @@ export const evaluationTimeline = sqliteTable("qeval_evaluation_timeline", {
 
 export const massEvaluationReports = sqliteTable("qeval_mass_evaluation_reports", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  linkKey: text("link_key"),
+  targets: text("targets").notNull().default("[]"),
   evaluationNo: text("evaluation_no").notNull().default(""),
   evaluationType: text("evaluation_type").notNull(),
   classification: text("classification").notNull().default(""),

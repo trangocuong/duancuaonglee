@@ -63,4 +63,8 @@ CREATE TABLE `qeval_mass_evaluation_reports` (
 	`updated_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 ALTER TABLE `qeval_mass_evaluation_reports` ADD `reason` text DEFAULT '' NOT NULL;
+ALTER TABLE qeval_evaluations ADD link_key TEXT;
+ALTER TABLE qeval_evaluations ADD targets TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE qeval_mass_evaluation_reports ADD link_key TEXT;
+ALTER TABLE qeval_mass_evaluation_reports ADD targets TEXT NOT NULL DEFAULT '[]';
 CREATE TABLE IF NOT EXISTS tech_eval_permissions (user_id INTEGER PRIMARY KEY REFERENCES techops_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('editor','viewer')), status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','pending','rejected')), approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);

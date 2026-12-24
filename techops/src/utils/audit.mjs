@@ -6,7 +6,7 @@ const tables = [
   "tech_daily_item","tech_daily_update","tech_daily_update_value","tech_daily_item_fixed",
   "tech_daily_field","tech_daily_field_option","tech_daily_report","tech_lot_info",
   "tech_master_set","tech_master_field","tech_master_row","tech_task","tech_update",
-  "qeval_evaluations","qeval_evaluation_timeline","qeval_mass_evaluation_reports"
+  ...["","mdl_","ssd_"].flatMap(prefix=>["qeval_evaluations","qeval_evaluation_timeline","qeval_mass_evaluation_reports"].map(name=>prefix+name))
 ];
 
 export function installAudit(db) {

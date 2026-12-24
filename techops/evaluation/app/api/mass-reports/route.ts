@@ -1,3 +1,4 @@
+import { links } from '../../lib/links';
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { massEvaluationReports } from "../../../db/schema";
@@ -12,7 +13,8 @@ function reportValues(payload: Record<string, unknown>) {
   const product = clean(payload.product, 100);
   const startStep = clean(payload.startStep, 100);
   const status = clean(payload.status, 50) || "Chờ thực hiện";
-  const lots = Array.isArray(payload.lots) ? payload.lots.slice(0, 500) : [];
+  const lots = Array.isArray(payload.lots) ? payload.lots : [];
+  if(lots.length>500) throw new Error("Tối đa 500 LOT.");
   if (!evaluationNo) throw new Error("Vui lòng chọn No.");
   if (!evaluationType) throw new Error("Vui lòng nhập Eval Type.");
   if (!product) throw new Error("Không tìm thấy Product theo No đã chọn.");
@@ -28,9 +30,11 @@ function reportValues(payload: Record<string, unknown>) {
       rawText: clean(row.rawText, 120000), stages: row.stages && typeof row.stages === "object" ? row.stages : {},
     };
   }).filter((row) => row.partNo && row.lotNo);
+  if(safeLots.length!==lots.length || new Set(safeLots.map(row=>row.lotNo)).size!==lots.length)
+    throw new Error("Kiểm tra LOT trùng hoặc thiếu Part No. / LOT.");
   if (!safeLots.length) throw new Error("Part No. và Lot No. không được để trống.");
   return {
-    evaluationNo, evaluationType, classification: clean(payload.classification, 100), product,
+    ...links(payload), evaluationNo, evaluationType, classification: clean(payload.classification, 100), product,
     formFactor: clean(payload.formFactor, 50), startStep, partId: clean(payload.partId, 200), density: clean(payload.density, 100),
     lane: clean(payload.lane, 50), quantity: safeLots.reduce((sum, row) => sum + row.quantity, 0), status,
     reason: clean(payload.reason, 500),

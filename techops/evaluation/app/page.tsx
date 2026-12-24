@@ -1,3 +1,5 @@
+import LotProgress from './components/LotProgress';
+import {LotEntry,ScopeFields} from './components/Entry';
 import CatalogSettings from './components/CatalogSettings';
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -12,6 +14,7 @@ import { lookupPartNumber } from "./lib/part-number-map";
 
 type View = "overview" | "list" | "new-product" | "mass-report" | "history" | "reports" | "settings";
 type Evaluation = {
+  linkKey?:string|null; targets?:string;
   id: number;
   evaluationNo: string;
   evaluationType: string;
@@ -116,6 +119,7 @@ type SplitLot = {
   stages: Record<string, Omit<SplitLot, "lotId" | "stages">>;
 };
 type ManualDraft = {
+  linkKey?:string|null; targets?:string;
   evaluationId: number | null;
   evaluationNo: string;
   product: string;
@@ -138,6 +142,7 @@ type ManualDraft = {
 type MassStage = { equipment: string; trackIn: string; trackOut: string; input: number; output: number; scrap: string; fail: number; yield: number };
 type MassLot = { partNo: string; lotNo: string; quantity: number; lane: string; status: string; rawText: string; stages: Record<string, MassStage> };
 type MassReport = {
+  linkKey?:string|null; targets?:string;
   id: number; evaluationNo: string; evaluationType: string; classification: string; product: string; formFactor: string;
   startStep: string; partId: string; density: string; lane: string; quantity: number; status: string; reason: string; lots: MassLot[]; createdAt: string; updatedAt: string;
 };
@@ -157,17 +162,17 @@ const defaultManualStages = [
   "Basic (M165)",
   "Packing (M170)",
 ];
-const evaluationTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "5K", "10K", "PGM", "EQP", "Product Expansion"];
-const overviewEvaluationTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "5K", "10K"];
-const formFactorOptions = ['2.5"', "M.2", "U.2", "E1.S"];
+const evaluationTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "3K", "5K", "10K", "PGM", "EQP", "Product Expansion"];
+const overviewEvaluationTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "3K", "5K", "10K"];
+const baseForms = ['2.5"', "M.2", "U.2", "E1.S"];
 const approvalOptions = ["Đã phê duyệt", "Chưa phê duyệt", "Chờ phê duyệt"];
 const laneOptions = ["SM-SA", "SM-SB", "SM-SC", "SM-SD", "SM-SE", "SM-SF", "SM-SG"];
-const stepOptions = [...defaultManualStages, "RDT Test"];
-const massEvaluationTypes = ["1K", "2K", "5K", "10K"];
+const baseSteps = [...defaultManualStages, "RDT Test"];
+const massEvaluationTypes = ["1K", "2K", "3K", "5K", "10K"];
 const seeUpdateHeaders = ["EVENT_NAME", "DATE/TIME", "QTY", "STEP", "EQP", "LINE", "OPERID", "CHG_ITEM", "CHG_VALS", "QTY", "COMMENT"];
 const emptySeeUpdateRows = () => Array.from({ length: 18 }, () => Array.from({ length: seeUpdateHeaders.length }, () => ""));
 const emptyMassLot = (): MassLot => ({ partNo: "", lotNo: "", quantity: 0, lane: "", status: "", rawText: "", stages: {} });
-const createMassDraft = (): MassDraft => ({ id: null, evaluationNo: "", evaluationType: "1K", classification: "", product: "", formFactor: "", startStep: defaultManualStages[0], partId: "", density: "", lane: "", status: "Chờ thực hiện", reason: "", lots: Array.from({ length: 14 }, emptyMassLot) });
+const createMassDraft = (): MassDraft => ({ id: null, linkKey:"", evaluationNo: "", evaluationType: "1K", classification: "", product: "", formFactor: "", startStep: defaultManualStages[0], partId: "", density: "", lane: "", status: "Chờ thực hiện", reason: "", lots: Array.from({ length: 14 }, emptyMassLot) });
 const emptyRdtData = (): RdtData => ({
   total: "", pass: "", fail: "", tcQty: "22", tcTestResult: "", tc50: "", tc300: "", tc600: "",
   humidityQty: "45", humidityResult: "", humidity120: "", humidity320: "",
@@ -187,7 +192,7 @@ const stagesForEvaluationType = (evaluationType: string) => {
 const codeRange = (prefix: string, start: number, end: number, width = 3) =>
   Array.from({ length: end - start + 1 }, (_item, index) => `${prefix}${String(start + index).padStart(width, "0")}`);
 const stageHasEquipment = (stage: string) => !/SMT|M010|M015|SOLDER|M026|M045|FVI|M164|BASIC|M165|PACK|M170/i.test(stage);
-const equipmentOptions = (stage: string) => {
+const baseEquipment = (stage: string) => {
   if (/IARTS|M031|ARTS/i.test(stage)) return codeRange("H", 101, 901, 3).filter((code) => Number(code.slice(1)) % 100 === 1).map((code) => `${code}-LD`);
   if (/ROUTER|M033/i.test(stage)) return codeRange("SRT-", 1, 8);
   if (/CASING|M087|M120/i.test(stage)) return ["CA-H901", "CA-H903", "CM-H901", "CS-H901", "CS-H902", "CS-H903", "CS-H904"];
@@ -196,7 +201,15 @@ const equipmentOptions = (stage: string) => {
   if (/AVI|M160/i.test(stage)) return codeRange("AVI-", 1, 7, 2);
   return [];
 };
+// Null marks historical records grouped by No. Empty means deliberately independent.
+const groupLabel = (item:Evaluation) => {
+  if(item.linkKey) return "↗ "+item.linkKey;
+  if(item.linkKey==null) return item.evaluationNo.trim();
+  const suffix=item.id<0?"#"+Math.floor(-item.id/100000):item.lotNo;
+  return [item.evaluationNo.trim(),suffix].filter(Boolean).join(" · ");
+};
 const createManualDraft = (): ManualDraft => ({
+  linkKey:"",
   evaluationId: null,
   evaluationNo: "",
   product: "",
@@ -257,10 +270,10 @@ const nav = [
   { id: "overview" as View, icon: "▦", label: "Tổng quan" },
   { id: "list" as View, icon: "◫", label: "Danh sách đánh giá" },
   { id: "new-product" as View, icon: "▤", label: "Đánh giá sản phẩm mới" },
-  { id: "mass-report" as View, icon: "▥", label: "Update báo cáo 1K · 2K · 10K" },
+  { id: "mass-report" as View, icon: "▥", label: "Update báo cáo 1K · 2K · 3K · 5K · 10K" },
   { id: "history" as View, icon: "↻", label: "Lịch sử cập nhật" },
-  { id: "settings" as View, icon: "⚙", label: "Cài đặt đánh giá" },
   { id: "reports" as View, icon: "◎", label: "Báo cáo & Thống kê" },
+  { id: "settings" as View, icon: "⚙", label: "Cài đặt đánh giá" },
 ];
 const headings = {
   settings: ["Cài đặt đánh giá", "Quản lý danh mục dùng trong biểu mẫu."],
@@ -274,10 +287,10 @@ const headings = {
   ],
   "new-product": [
     "TỔNG QUAN ĐÁNH GIÁ SẢN PHẨM MỚI",
-    "Theo dõi chuỗi DOE → PFQ → PRQ → FQ → 1K → 2K → 10K theo từng No.",
+    "Theo dõi chuỗi DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K theo từng No.",
   ],
   "mass-report": [
-    "Update báo cáo 1K · 2K · 5K · 10K",
+    "Update báo cáo 1K · 2K · 3K · 5K · 10K",
     "Dán lịch sử Lot và tự động tổng hợp dữ liệu theo từng công đoạn.",
   ],
   history: [
@@ -529,7 +542,7 @@ export default function Home() {
   const [timelineLot, setTimelineLot] = useState<Evaluation | null>(null),
     [timeline, setTimeline] = useState<TimelineItem[]>([]),
     [timelineBusy, setTimelineBusy] = useState(false);
-  const [mesDetail,setMesDetail]=useState<any>(null),[mesError,setMesError]=useState(""),[mesBusy,setMesBusy]=useState(false);
+  const [progressReport,setProgressReport]=useState<MassReport|null>(null);
   const [detailLot, setDetailLot] = useState<Evaluation | null>(null),
     [detailTimeline, setDetailTimeline] = useState<TimelineItem[]>([]),
     [detailBusy, setDetailBusy] = useState(false);
@@ -562,26 +575,15 @@ export default function Home() {
   const [massLotEditor, setMassLotEditor] = useState(false), [massPendingHistory, setMassPendingHistory] = useState("");
   const [massEditorRows, setMassEditorRows] = useState<string[][]>(emptySeeUpdateRows);
   const [massFilters, setMassFilters] = useState({ evaluationNo: "", evaluationType: "", classification: "", product: "", formFactor: "", status: "", partNo: "" });
-  const [bulkLots,setBulkLots]=useState("");
-  const importBulkLots=async(withMes:boolean)=>{
-    const lines=bulkLots.trim().split(/\r?\n/).filter(Boolean).map(line=>line.trim().split(/[\t,; ]+/));
-    const parsed=lines.map(c=>({partNo:c.length>1?c[0].toUpperCase():"",lotNo:(c.length>1?c[1]:c[0]).toUpperCase()}));
-    if(!parsed.length||parsed.length>50||new Set(parsed.map(x=>x.lotNo)).size!==parsed.length){setError("Invalid LOT list");return}
-    setBusy(true);setError("");
-    try{
-      let summaries:any[]=[];
-      if(withMes){
-        const r=await fetch("/api/evaluation/mes-sync?batch=1",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lotIds:parsed.map(x=>x.lotNo)})});
-        const p=await r.json();if(!r.ok)throw Error(p.error);summaries=p.summaries;
-      }
-      const lots=parsed.map(x=>{
-        const mes=summaries.find(s=>s.lotId===x.lotNo);
-        return {...emptyMassLot(),...x,partNo:x.partNo||mes?.partNumber||"",quantity:Number(mes?.initialQty)||0};
-      });
-      setMassDraft(current=>syncMassDraftFromLots(current,lots));
-      setBulkLots("");
-    }catch(e){setError(String(e))}finally{setBusy(false)}
+  const [batchRows,setBatchRows]=useState<{lotNo:string;partNo:string;quantity:number}[]>([]);
+  const options=(kind:string,defaults:string[]=[])=>[...new Set([...catalogItems.filter(x=>x.kind===kind&&x.active).map(x=>String(x.label)),...defaults])];
+  const stepOptions=options("step",baseSteps);
+  const formFactorOptions=options("formFactor",baseForms);
+  const equipmentOptions=(stage:string)=>{
+    const machines=catalogItems.filter(x=>x.active&&x.kind==="equipment"&&(!manualDraft.lane||!x.laneLabel||x.laneLabel===manualDraft.lane));
+    return [...new Set([...machines.map(x=>x.label),...baseEquipment(stage)])];
   };
+  const classes=options("classification",["NEW PRODUCT","NEW LINE","LINE MOVE","EQUIPMENT MOVE","PRODUCT","LANE"]);
   useEffect(()=>{
     if(authMode!=="approved")return;
     fetch("/api/evaluation/catalog").then(r=>r.ok?r.json():null).then(p=>{if(p){setCatalogItems(p.items);setProductLinks(p.links||[])}}).catch(()=>{});
@@ -593,7 +595,7 @@ export default function Home() {
     const partNos = [...new Set(lots.map((lot) => lot.partNo.trim().toUpperCase().slice(0, 22)).filter(Boolean))];
     const densities = [...new Set(partNos.map((partNo) => partNo.slice(5, 8)).filter(Boolean))];
     return { ...current, lots,
-      ...(matched ? { evaluationNo: matched.no, product: matched.product, formFactor: matched.formFactor } : {}),
+      ...(matched ? { evaluationNo: current.evaluationNo||matched.no, product: current.product||matched.product, formFactor: current.formFactor||matched.formFactor } : {}),
       partId: partNos.join(", "), density: densities.join(", ") || current.density };
   };
   const updateMassDraftLot = (index: number, patch: Partial<MassLot>) => setMassDraft((current) => {
@@ -641,6 +643,7 @@ export default function Home() {
     });
   };
   const persistMassDraft = async (draft: MassDraft) => {
+    if(draft.lots.some(l=>!!l.lotNo!==!!l.partNo)) throw Error("Part No. / LOT?");
     const lots = draft.lots.filter((lot) => lot.partNo && lot.lotNo);
     const response = await fetch("/api/evaluation/mass-reports", {
       method: draft.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
@@ -808,7 +811,7 @@ export default function Home() {
     const includes = (value: string, search: string) => value.toLowerCase().includes(search.trim().toLowerCase());
     const includesAny = (value: string, search: string) => search.split(",").map((item) => item.trim()).filter(Boolean).some((item) => includes(value, item));
     return (tab === "Tất cả" || x.evaluationType === tab)
-      && (!listFilters.evaluationNo || includesAny(x.evaluationNo, listFilters.evaluationNo))
+      && (!listFilters.evaluationNo || (listFilters.evaluationNo.startsWith("↗ ")?x.linkKey===listFilters.evaluationNo.slice(2):includesAny(x.evaluationNo,listFilters.evaluationNo)))
       && (!listFilters.classification || classification === listFilters.classification)
       && (!listFilters.product || x.product === listFilters.product)
       && (!listFilters.formFactor || x.formFactor === listFilters.formFactor)
@@ -861,28 +864,12 @@ export default function Home() {
     setError("");
     await loadTimeline(x.id);
   };
-  useEffect(()=>{
-    if(!detailLot)return;
-    const timer=window.setInterval(()=>{if(!document.hidden)void loadMesDetail(detailLot.id)},3600000);
-    return ()=>window.clearInterval(timer);
-  },[detailLot?.id]);
-  const loadMesDetail=async(id:number,force=false)=>{
-    setMesBusy(true);setMesError("");
-    try{
-      const url="/api/evaluation/mes-sync?evaluationId="+id;
-      const cached=await fetch(url).then(r=>r.json());
-      setMesDetail(cached);
-      const response=await fetch(url+(force?"&refresh=1":""),{method:"POST"});
-      const payload=await response.json();
-      if(!response.ok)throw Error(payload.error);
-      setMesDetail(payload);
-    }catch(e){setMesError(String(e))}finally{setMesBusy(false)}
-  };
+
   const openEvaluationDetail = async (evaluation: Evaluation) => {
     if(evaluation.id<0){
-      setDetailLot(evaluation);setDetailTimeline([]);setMesDetail(null);setMesError("");return;
+      setProgressReport(massReports.find(r=>r.id===Math.floor(-evaluation.id/100000))||null);return;
     }
-    setMesDetail(null);void loadMesDetail(evaluation.id);
+
     setDetailLot(evaluation);
     setDetailTimeline([]);
     setDetailBusy(true);
@@ -992,7 +979,7 @@ export default function Home() {
     setSeeFileMessage("");
     setError("");
     setNotice("");
-    setManualModal(true);
+    setBatchRows([]);setManualModal(true);
   };
   const openMassManual = () => {
     const next = createManualDraft();
@@ -1003,7 +990,7 @@ export default function Home() {
     setSeeFileMessage("");
     setError("");
     setNotice("");
-    setManualModal(true);
+    setBatchRows([]);setManualModal(true);
   };
   const openNewMassReport = () => {
     setMassDraft(createMassDraft());
@@ -1112,7 +1099,7 @@ export default function Home() {
         return firstCode - secondCode;
       });
       setManualDraft({
-        evaluationId: evaluation.id,
+        evaluationId: evaluation.id, linkKey:evaluation.linkKey, targets:evaluation.targets,
         evaluationNo: evaluation.evaluationNo,
         product: evaluation.product,
         formFactor: evaluation.formFactor || "",
@@ -1134,7 +1121,7 @@ export default function Home() {
       setNotice("");
       setSeeLotFiles([]);
       setSeeFileMessage("");
-      setManualModal(true);
+      setBatchRows([]);setManualModal(true);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Không thể tải dữ liệu Lot.");
     } finally {
@@ -1162,9 +1149,9 @@ export default function Home() {
         density: normalized.slice(5, 8).toUpperCase(),
         ...(matched
           ? {
-              evaluationNo: matched.no,
-              product: matched.product,
-              formFactor: matched.formFactor,
+              evaluationNo: current.evaluationNo||matched.no,
+              product: current.product||matched.product,
+              formFactor: current.formFactor||matched.formFactor,
             }
           : {}),
       };
@@ -1369,10 +1356,18 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
+      if(batchRows.length){
+        if(manualDraft.splitLots?.length||manualDraft.stages.some(s=>s.trackIn||s.trackOut||s.equipment||s.failCode||s.inputQty||s.outputQty))
+          throw Error("Batch LOT: update stages separately");
+        const res=await fetch("/api/evaluation/manual-batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...manualDraft,rows:batchRows})});
+        const result=await res.json();
+        if(!res.ok)throw Error(result.error);
+        setManualModal(false);setNotice(result.count+" LOT ✓");setBatchRows([]);await load();return;
+      }
       const response = await fetch("/api/evaluation/manual", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(manualDraft),
+        body: JSON.stringify({...manualDraft,createOnly:!manualDraft.evaluationId}),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Không thể lưu dữ liệu.");
@@ -1382,7 +1377,7 @@ export default function Home() {
           const input = Math.max(0, Number(stage.inputQty) || 0), output = Math.max(0, Number(stage.outputQty) || 0), fail = failQtyFromScrapCode(stage.failCode);
           return [stage.stage, { equipment: stage.equipment, trackIn: stage.trackIn, trackOut: stage.trackOut, input, output, scrap: stage.failCode, fail, yield: input ? output / input * 100 : 0 }];
         }));
-        await persistMassDraft({ id: null, evaluationNo: manualDraft.evaluationNo, evaluationType: manualDraft.evaluationType, classification: manualDraft.classification, product: manualDraft.product, formFactor: manualDraft.formFactor, startStep: manualDraft.stages[0]?.stage || defaultManualStages[0], partId: manualDraft.partNo.slice(0, 5), density: manualDraft.density, lane: manualDraft.lane, status: manualDraft.status, lots: [{ partNo: manualDraft.partNo, lotNo: manualDraft.lotCurrent, quantity: manualDraft.quantity, status: manualDraft.status, rawText: "", stages }] });
+        await persistMassDraft({ id: null, linkKey:manualDraft.linkKey,targets:manualDraft.targets, evaluationNo: manualDraft.evaluationNo, evaluationType: manualDraft.evaluationType, classification: manualDraft.classification, product: manualDraft.product, formFactor: manualDraft.formFactor, startStep: manualDraft.stages[0]?.stage || defaultManualStages[0], partId: manualDraft.partNo.slice(0, 5), density: manualDraft.density, lane: manualDraft.lane, status: manualDraft.status, lots: [{ partNo: manualDraft.partNo, lotNo: manualDraft.lotCurrent, quantity: manualDraft.quantity, status: manualDraft.status, rawText: "", stages }] });
       }
       setManualModal(false);
       setManualFromMassReport(false);
@@ -1762,7 +1757,7 @@ export default function Home() {
   const EvaluationNoOverview = () => {
     const newProductLabels: Record<string, string> = {
       DOE: "DOE", PFQ: "PFQ", PRQ: "PRQ", FQ: "FQ sản phẩm",
-      "1K": "1K sản phẩm", "2K": "2K sản phẩm", "10K": "10K sản phẩm",
+      "1K": "1K sản phẩm", "2K": "2K sản phẩm", "3K":"3K", "5K":"5K", "10K": "10K sản phẩm",
     };
     const typeRank = (value: string) => {
       const index = overviewEvaluationTypes.findIndex((type) => type.toLowerCase() === value.trim().toLowerCase());
@@ -1787,7 +1782,7 @@ export default function Home() {
       return type === "fq lane" || (type === "fq" && description.includes("lane"));
     };
     const isNewProduct = (evaluation: Evaluation) =>
-      typeRank(evaluation.evaluationType) < overviewEvaluationTypes.length && !isFqLane(evaluation);
+      typeRank(evaluation.evaluationType) < overviewEvaluationTypes.length && !isFqLane(evaluation) && !/LINE|MOVE|EQUIPMENT/i.test(evaluation.evaluationContent);
     const sortedEvaluations = [...data]
       .sort((first, second) => {
         const noOrder = (first.evaluationNo || "ZZZ").localeCompare(second.evaluationNo || "ZZZ", "vi", { numeric: true });
@@ -1797,7 +1792,7 @@ export default function Home() {
     const otherEvaluations = sortedEvaluations.filter((evaluation) => !isNewProduct(evaluation));
     const grouped = Array.from(
       visibleEvaluations.reduce((groups, evaluation) => {
-        const key = evaluation.evaluationNo.trim() || "Chưa có No.";
+        const key = groupLabel(evaluation) || "Chưa có No.";
         const current = groups.get(key) || [];
         current.push(evaluation);
         groups.set(key, current);
@@ -1855,7 +1850,7 @@ export default function Home() {
         <div className="evaluation-no-toolbar">
           <div>
             <h3>Tiến độ đánh giá theo No.</h3>
-            <p>Mỗi No. được sắp xếp DOE → PFQ → PRQ → FQ → 1K → 2K → 10K</p>
+            <p>Mỗi No. được sắp xếp DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K</p>
           </div>
         </div>
         <div className="overview-type-strip">
@@ -1956,7 +1951,7 @@ export default function Home() {
     </div>;
   };
   const QualificationDashboard = () => {
-    const coreTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "5K", "10K"];
+    const coreTypes = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "3K", "5K", "10K"];
     const today = new Date().toISOString().slice(0, 10);
     const query = overviewQuery.trim().toLowerCase();
     const smtLotOf = (item: Evaluation) => noteValue(item.note, ["SMT Lot"]);
@@ -1983,7 +1978,7 @@ export default function Home() {
       delay: filtered.filter((item) => stateOf(item) === "delay").length,
     };
     const groups = Array.from(filtered.reduce((map, item) => {
-      const key = item.evaluationNo.trim() || "-";
+      const key = groupLabel(item) || "-";
       const values = map.get(key) || [];
       values.push(item);
       map.set(key, values);
@@ -2020,7 +2015,7 @@ export default function Home() {
       </div>
 
       <section className="qualification-card qualification-matrix-card">
-        <header><div><h3>Ma trận đánh giá</h3><p>Theo thứ tự DOE → PFQ → PRQ → FQ → 1K → 2K → 10K</p></div><div className="qualification-legend">{[["complete","Hoàn thành"],["running","Đang đánh giá"],["hold","Hold"],["not-started","Chưa bắt đầu"],["delay","Delay"]].map(([state,label]) => <span key={state}><i className={state}>{iconOf(state)}</i>{label}</span>)}</div></header>
+        <header><div><h3>Ma trận đánh giá</h3><p>Theo thứ tự DOE → PFQ → PRQ → FQ → 1K → 2K → 3K → 5K → 10K</p></div><div className="qualification-legend">{[["complete","Hoàn thành"],["running","Đang đánh giá"],["hold","Hold"],["not-started","Chưa bắt đầu"],["delay","Delay"]].map(([state,label]) => <span key={state}><i className={state}>{iconOf(state)}</i>{label}</span>)}</div></header>
         <div className="qualification-table-scroll"><table className="qualification-matrix"><thead><tr><th>No.</th><th>Product</th><th>Product / Form Factor / Density</th>{coreTypes.map((type) => <th key={type}>{type}</th>)}<th>Lot hiện tại</th><th>Công đoạn</th><th>Trạng thái</th></tr></thead><tbody>
           {groups.map(([evaluationNo, items]) => { const current = currentOf(items); const overall = stateOf(current); return <tr key={evaluationNo}><td><b>{evaluationNo}</b></td><td><strong>{current.product || "-"}</strong></td><td><span>{[current.product, current.formFactor, current.density].filter(Boolean).join(" · ") || "-"}</span></td>{coreTypes.map((type) => { const item = items.find((entry) => entry.evaluationType.toUpperCase() === type); const state = stateOf(item); return <td key={type}><button type="button" disabled={!item} className={`matrix-state ${state}`} onClick={() => item && void openEvaluationDetail(item)} title={item ? `${item.lotNo} · ${translateDynamic(labelOf(state), language)}` : "Chưa có đánh giá"}>{iconOf(state)}</button></td>; })}<td><b>{overall === "complete" ? "Hoàn thành" : current.lotNo || "-"}</b></td><td>{overall === "complete" ? "-" : current.currentStep || current.step || "-"}</td><td><span className={`qualification-status ${overall}`}>{labelOf(overall)}</span></td></tr>; })}
           {!groups.length && <tr><td colSpan={13} className="qualification-empty">Không có dữ liệu phù hợp.</td></tr>}
@@ -2038,7 +2033,7 @@ export default function Home() {
     </section>;
   };
   const NewProductEvaluation = () => {
-    const evaluationOrder = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "5K", "10K"];
+    const evaluationOrder = ["DOE", "PFQ", "PRQ", "FQ", "1K", "2K", "3K", "5K", "10K"];
     const stageColumns = [
       ["SMT", "SMT (M010/M015)"], ["M026", "Soldering (M026)"], ["M031", "iARTs (M031)"],
       ["M033", "Router (M033)"], ["RDT", "RDT Test"], ["M045", "M045"],
@@ -2089,7 +2084,7 @@ export default function Home() {
     };
     const newest = (items: Evaluation[]) => [...items].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))[0];
     const massEntries:Evaluation[]=massReports.flatMap(report=>report.lots.map((lot,index)=>({
-      id:-(report.id*100000+index+1),evaluationNo:report.evaluationNo,evaluationType:report.evaluationType,
+      id:-(report.id*100000+index+1),linkKey:report.linkKey,targets:report.targets,evaluationNo:report.evaluationNo,evaluationType:report.evaluationType,
       evaluationContent:report.classification,lotNo:lot.lotNo,product:report.product,formFactor:report.formFactor,
       density:report.density,partNo:lot.partNo,quantity:lot.quantity,equipment:lot.lane||report.lane||"",
       step:report.startStep,owner:"",startDate:"",targetDate:"",status:lot.status||report.status,
@@ -2098,14 +2093,14 @@ export default function Home() {
     })));
     const grouped = Array.from([...data,...massEntries].reduce((map, item) => {
       const linked = productLinks.find(link=>link.evaluation_id===item.id);
-      const no = linked ? linked.product_code : item.evaluationNo.trim();
+      const no = item.linkKey==null && linked ? linked.product_code : groupLabel(item);
       if (!no) return map;
       const items = map.get(no) || [];
       items.push(item);
       map.set(no, items);
       return map;
     }, new Map<string, Evaluation[]>()))
-      .filter(([key, items]) => catalogItems.some(c=>c.kind==="product" && c.code===key) || items.some((item) => normalizeType(item.evaluationType) === "DOE"))
+      .filter(([key, items]) => catalogItems.some(c=>c.kind==="product" && c.code===key) || items.some((item) => /NEW[ _-]*PRODUCT/i.test(item.evaluationContent) || (normalizeType(item.evaluationType)==="DOE" && !/LINE|MOVE|EQUIPMENT/i.test(item.evaluationContent))))
       .sort(([a], [b]) => a.localeCompare(b, "vi", { numeric: true }));
     const selectedNo = grouped.some(([no]) => no === newProductNo.trim()) ? newProductNo.trim() : "";
     const selectedItems = grouped.find(([no]) => no === selectedNo)?.[1] || [];
@@ -2114,8 +2109,8 @@ export default function Home() {
       const type = normalizeType(item.evaluationType);
       const classification = classificationKey(item);
       if (["DOE", "PFQ", "PRQ"].includes(type)) return classification.includes("NEW PRODUCT");
-      if (type === "FQ") return classification.includes("LANE") || classification.includes("FQ PRODUCT") || classification === "PRODUCT";
-      if (["1K", "2K", "5K", "10K"].includes(type)) return classification.includes("PRODUCT");
+      if (type === "FQ") return classification.includes("NEW PRODUCT") || classification.includes("LANE") || classification.includes("FQ PRODUCT") || classification === "PRODUCT";
+      if (["1K", "2K", "3K", "5K", "10K"].includes(type)) return classification.includes("PRODUCT") || Boolean(item.linkKey && !classification);
       return false;
     };
     const productFlowItems = selectedItems.filter(isProductFlowItem);
@@ -2217,17 +2212,17 @@ export default function Home() {
     };
     const detailTable = (rows: Evaluation[], columns: typeof stageColumns, emptyText: string) => (
       <div className="new-product-table-scroll"><table className="new-product-detail-table"><thead><tr><th className="meta-head">Eval Type</th><th className="meta-head">Product</th><th className="meta-head">F/F</th><th className="meta-head classification-head">Phân loại</th><th className="meta-head">Density</th><th className="meta-head">Part No.</th><th className="meta-head">SMT Lot</th><th className="meta-head">Lot Current</th><th className="meta-head">Actual Date In</th>{columns.map(([label]) => <th className="stage-head" key={label}>{label}</th>)}<th className="status-head">Status</th><th className="reason-head">Reason</th></tr></thead><tbody>
-        {rows.map((item) => { const statusState = itemState(item); return <tr key={item.id}><td><span className={`type-badge ${colors[item.evaluationType] || "blue"}`}>{item.evaluationType}</span></td><td><b>{item.product || "-"}</b></td><td>{item.formFactor || "-"}</td><td>{item.evaluationContent || "-"}</td><td>{item.density || "-"}</td><td title={item.partNo}>{item.partNo || "-"}</td><td>{noteValue(item.note, ["SMT Lot"]) || "-"}</td><td>{item.lotNo || "-"}</td><td>{fmtPlanDate(item.startDate)}</td>{columns.map(([label]) => { const cell = processCell(item, label); return <td key={label} className={`process-state-cell ${cell.state}`}>{cell.text}</td>; })}<td className={`new-product-detail-status ${statusState}`}><b>{item.status}</b><span>{item.approvalStatus || "Chưa phê duyệt"}</span></td><td className={["Hold", "ISSUE", "Pending"].includes(item.status) || statusState === "delay" ? "detail-reason issue" : "detail-reason"}>{detailReason(item)}</td></tr>; })}
+        {rows.map((item) => { const statusState = itemState(item); return <tr data-progress="true" onClick={e=>{if(!(e.target as Element).closest("button,a,input,select,.row-actions"))void openEvaluationDetail(item)}} key={item.id}><td><span className={`type-badge ${colors[item.evaluationType] || "blue"}`}>{item.evaluationType}</span></td><td><b>{item.product || "-"}</b></td><td>{item.formFactor || "-"}</td><td>{item.evaluationContent || "-"}</td><td>{item.density || "-"}</td><td title={item.partNo}>{item.partNo || "-"}</td><td>{noteValue(item.note, ["SMT Lot"]) || "-"}</td><td><button type="button" className="evaluation-form-link" onClick={()=>void openEvaluationDetail(item)}>{item.lotNo}</button></td><td>{fmtPlanDate(item.startDate)}</td>{columns.map(([label]) => { const cell = processCell(item, label); return <td key={label} className={`process-state-cell ${cell.state}`}>{cell.text}</td>; })}<td className={`new-product-detail-status ${statusState}`}><b>{item.status}</b><span>{item.approvalStatus || "Chưa phê duyệt"}</span></td><td className={["Hold", "ISSUE", "Pending"].includes(item.status) || statusState === "delay" ? "detail-reason issue" : "detail-reason"}>{detailReason(item)}</td></tr>; })}
         {!rows.length && <tr><td colSpan={11 + columns.length} className="new-product-empty">{emptyText}</td></tr>}
       </tbody></table></div>
     );
     return <section className="new-product-workspace">
       <section className="new-product-search-card">
-        <strong>⌕ Tìm kiếm &amp; Lọc</strong><label><span>No.</span><div><input list="new-product-no-options" value={newProductNo} onChange={(event) => setNewProductNo(event.target.value)} placeholder="Chọn hoặc nhập No." /><datalist id="new-product-no-options">{grouped.map(([no]) => <option key={no} value={no} />)}</datalist><select aria-label="Chọn No. có sẵn" value={selectedNo} onChange={(event) => setNewProductNo(event.target.value)}><option value="">▼</option>{grouped.map(([no]) => <option key={no} value={no}>{no}</option>)}</select></div></label>{newProductNo && !selectedNo && <small>Chỉ hiển thị No. có chuỗi đánh giá bắt đầu từ DOE.</small>}
+        <strong>⌕ Tìm kiếm &amp; Lọc</strong><label><span>No.</span><div><input list="new-product-no-options" value={newProductNo} onChange={(event) => setNewProductNo(event.target.value)} placeholder="Chọn hoặc nhập No." /><datalist id="new-product-no-options">{grouped.map(([no]) => <option key={no} value={no} />)}</datalist><select aria-label="Chọn No. có sẵn" value={selectedNo} onChange={(event) => setNewProductNo(event.target.value)}><option value="">▼</option>{grouped.map(([no]) => <option key={no} value={no}>{no}</option>)}</select></div></label>{newProductNo && !selectedNo && <small>No. / ↗</small>}
       </section>
       <section className="new-product-section progress-section"><div className="new-product-section-title"><strong>✧ Tiến độ đánh giá sản phẩm mới</strong><div className="new-product-legend">{[["complete","Hoàn thành"],["running","Đang đánh giá"],["delay","Delay"],["not-started","Chưa bắt đầu"]].map(([state,label]) => <span key={state}><i className={state}>{stateIcon(state)}</i>{label}</span>)}</div></div><div className="new-product-table-scroll"><table className="new-product-progress-table"><thead><tr><th className="head-product">Product</th><th className="head-form">F/F</th><th className="head-density">Density</th>{evaluationOrder.map((type) => <th className="head-eval" key={type}>{type}</th>)}<th className="head-current">Đánh giá hiện tại</th><th className="head-step">Công đoạn</th><th className="head-status">Trạng thái</th><th className="head-reason">Reason</th></tr></thead><tbody>
         {variantGroups.map(([key, items]) => { const current = currentEvaluation(items); const state = groupState(items); const shownStatus = current?.status || stateLabel(state); const special = ["Hold", "ISSUE", "Pending"].includes(shownStatus); const shownReason = shownStatus === "Đang đánh giá" ? "-" : special ? noteValue(current?.note || "", ["Status Reason"]) || "-" : reasonOf(items); return <tr key={key}><td><b>{current?.product || "-"}</b></td><td>{current?.formFactor || "-"}</td><td><b>{current?.density || "-"}</b></td>{evaluationOrder.map((type) => { const item = latestByType(items, type); const cellState = itemState(item); return <td key={type}><button type="button" disabled={!item} className={`new-product-state ${cellState}`} onClick={() => item && void openEvaluationDetail(item)}>{stateIcon(cellState)}</button></td>; })}<td><b>{current?.evaluationType || "-"}</b></td><td><b>{state === "complete" ? "-" : current?.currentStep || current?.step || "-"}</b></td><td><span className={`new-product-status ${special ? shownStatus.toLowerCase() : state}`}>{shownStatus}</span></td><td className={special || state === "delay" ? "new-product-reason issue" : "new-product-reason"}>{shownReason}</td></tr>; })}
-        {!variantGroups.length && <tr><td colSpan={14} className="new-product-empty">Chọn hoặc nhập No. để hiển thị tiến độ.</td></tr>}
+        {!variantGroups.length && <tr><td colSpan={evaluationOrder.length+7} className="new-product-empty">Chọn hoặc nhập No. để hiển thị tiến độ.</td></tr>}
       </tbody></table></div></section>
       <div className="new-product-summary-grid">
         <section className="new-product-summary-section"><div className="summary-table-block"><div className="new-product-section-title"><strong>✧ Tổng hợp theo Eval Type</strong></div><table className="new-product-summary-table"><thead><tr><th>Status / Eval</th>{evaluationOrder.map((type) => <th key={type}>{type}</th>)}<th>Total</th></tr></thead><tbody>{evalSummaryRows.map(([state,label]) => <tr key={state}><th>{label}</th>{evaluationOrder.map((type) => <td key={type}>{productFlowItems.filter((item) => normalizeType(item.evaluationType) === type && summaryMatch(item,state)).length || "-"}</td>)}<td><b>{productFlowItems.filter((item) => summaryMatch(item,state)).length}</b></td></tr>)}<tr className="new-product-summary-total"><th>Total</th>{evaluationOrder.map((type) => <td key={type}><b>{productFlowItems.filter((item) => normalizeType(item.evaluationType) === type).length}</b></td>)}<td><b>{productFlowItems.length}</b></td></tr></tbody></table></div><div className="new-product-donut-card"><strong>TỶ LỆ THEO STATUS</strong><div><i className="new-product-donut" style={evalDonutStyle}><b>{productFlowItems.length}</b><span>Lot</span></i><ul>{evalSummaryRows.map(([state,label],index) => <li key={state} className={state}><i />{label}<b>{productFlowItems.length ? (evalSummaryCounts[index] / productFlowItems.length * 100).toFixed(1) : "0.0"}%</b></li>)}</ul></div></div></section>
@@ -2256,7 +2251,7 @@ export default function Home() {
         <div className="evaluation-filter-card">
           <div className="evaluation-list-section-title"><span>▽</span><strong>Tìm kiếm &amp; lọc</strong><button type="button" onClick={resetFilters}>Reset ↻</button></div>
           <div className="evaluation-filter-grid">
-            <label><span>No</span><select value={listFilters.evaluationNo} onChange={(event) => setListFilter("evaluationNo", event.target.value)}><option value="">Tất cả</option>{listEvaluationNos.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+            <label><span>No / ↗</span><select value={listFilters.evaluationNo} onChange={(event) => setListFilter("evaluationNo", event.target.value)}><option value="">Tất cả</option>{[...new Set([...data,...massReports].map(r=>r.linkKey).filter(Boolean))].map(k=><option key={"link"+k} value={"↗ "+k}>↗ {k}</option>)}{listEvaluationNos.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
             <label><span>Phân loại</span><select value={listFilters.classification} onChange={(event) => setListFilter("classification", event.target.value)}><option value="">Tất cả</option>{listClassifications.map((value) => <option key={value}>{value}</option>)}</select></label>
             <label><span>Product</span><select value={listFilters.product} onChange={(event) => setListFilter("product", event.target.value)}><option value="">Chọn product</option>{listProducts.map((value) => <option key={value}>{value}</option>)}</select></label>
             <label><span>Form Factor</span><select value={listFilters.formFactor} onChange={(event) => setListFilter("formFactor", event.target.value)}><option value="">Tất cả</option>{listFormFactors.map((value) => <option key={value}>{value}</option>)}</select></label>
@@ -2278,8 +2273,8 @@ export default function Home() {
           <table className="evaluation-list-table redesigned">
             <thead><tr><th>No</th><th>Eval Type</th><th>Product</th><th>Form Factor</th><th>Phân loại</th><th>Part No.</th><th>SMT LOT</th><th>Lot Current</th><th>Total Q&apos;ty</th><th>Plan Date</th><th>Status</th><th>Current Step</th><th>Thao tác</th></tr></thead>
             <tbody>
-              {pageRows.map((entry) => entry.kind === "evaluation" ? (() => { const x = entry.item; return <tr key={`evaluation-${x.id}`}>
-                <td><strong>{x.evaluationNo || "-"}</strong></td>
+              {pageRows.map((entry) => entry.kind === "evaluation" ? (() => { const x = entry.item; return <tr data-progress="true" onClick={e=>{if(!(e.target as Element).closest("button,a,input,select,.row-actions"))void openEvaluationDetail(x)}} key={`evaluation-${x.id}`}>
+                <td><button type="button" className="evaluation-form-link" onClick={()=>void openEvaluationDetail(x)}>{x.evaluationNo || x.evaluationType}</button>{x.linkKey&&<small>↗ {x.linkKey}</small>}</td>
                 <td><span className={`type-badge ${colors[x.evaluationType] || "blue"}`}>{x.evaluationType}</span></td>
                 <td><strong>{x.product || "-"}</strong></td>
                 <td><strong>{x.formFactor || "-"}</strong></td>
@@ -2297,15 +2292,15 @@ export default function Home() {
                   <button className="timeline-button" onClick={() => void openTimeline(x)}>Timeline</button>
                   {canEdit && <button className="delete-button" onClick={() => void deleteEvaluation(x)} disabled={busy}>Xóa</button>}
                 </div></td>
-              </tr>; })() : (() => { const report = entry.item; const partNos = [...new Set(report.lots.map((lot) => lot.partNo).filter(Boolean))]; const lotNos = report.lots.map((lot) => lot.lotNo).filter(Boolean); return <tr key={`report-${report.id}`} className="mass-report-list-row">
-                <td><strong>{report.evaluationNo || "-"}</strong></td>
+              </tr>; })() : (() => { const report = entry.item; const partNos = [...new Set(report.lots.map((lot) => lot.partNo).filter(Boolean))]; const lotNos = report.lots.map((lot) => lot.lotNo).filter(Boolean); return <tr data-progress="true" onClick={e=>{if(!(e.target as Element).closest("button,a,input,select,.row-actions"))setProgressReport(report)}} key={`report-${report.id}`} className="mass-report-list-row">
+                <td><button type="button" className="evaluation-form-link" onClick={()=>setProgressReport(report)}>{report.evaluationNo || report.evaluationType} · {report.lots.length} LOT</button>{report.linkKey&&<small>↗ {report.linkKey}</small>}</td>
                 <td><span className={`type-badge ${colors[report.evaluationType] || "blue"}`}>{report.evaluationType}</span></td>
                 <td><strong>{report.product || "-"}</strong></td>
                 <td><strong>{report.formFactor || "-"}</strong></td>
                 <td>{report.classification || "-"}</td>
                 <td className="combined-report-parts" title={partNos.join(", ")}>{partNos.join(", ") || "-"}</td>
                 <td>-</td>
-                <td title={lotNos.join(", ")}><strong>{lotNos.length ? `${lotNos.length} Lot` : "-"}</strong></td>
+                <td title={lotNos.join(", ")}><button type="button" className="evaluation-form-link" onClick={()=>setProgressReport(report)}>{lotNos.length} LOT</button></td>
                 <td><strong>{fmtCount(report.quantity)}</strong></td>
                 <td><strong>{fmtPlanDate(report.updatedAt)}</strong></td>
                 <td><span className={`status ${report.status.replaceAll(" ", "-").toLowerCase()}`}><i />{report.status}</span><small>{report.reason || "-"}</small></td>
@@ -2368,8 +2363,8 @@ export default function Home() {
         </div>
       </div>
       <div className="table-wrap evaluation-list-scroll mass-report-list-wrap"><table className="evaluation-list-table redesigned mass-report-list"><thead><tr><th>No.</th><th>Eval Type</th><th>Product</th><th>Form Factor</th><th>Phân loại</th><th>Density</th><th>Part No.</th><th>Start Step</th><th>Q&apos;ty</th><th>Status</th><th>Thao tác</th></tr></thead><tbody>
-        {pageRows.map((report) => <tr key={report.id}><td><strong>{report.evaluationNo || "-"}</strong></td><td><span className={`type-badge ${colors[report.evaluationType] || "blue"}`}>{report.evaluationType}</span></td><td><strong>{report.product || "-"}</strong></td><td><strong>{report.formFactor || "-"}</strong></td><td>{report.classification || "-"}</td><td>{report.density.split(", ").map((density,index)=><div key={index}>{density}</div>)}</td><td className="mass-part-nos">{reportPartNos(report).map((partNo)=><div key={partNo}>{partNo}</div>)}</td><td><strong>{report.startStep || "-"}</strong></td><td><strong>{fmtCount(report.quantity)}</strong></td><td><span className={`status ${report.status.replaceAll(" ", "-").toLowerCase()}`}><i />{report.status}</span></td><td><div className="row-actions mass-list-actions">{canEdit && <button type="button" className="update-data-button" onClick={() => openExistingMassReport(report)}>Update</button>}<button type="button" className="report-excel-button" onClick={() => exportMassReport(report)}>Excel Report</button>{canEdit && <button type="button" className="delete-button" disabled={deletingMassId === report.id} onClick={() => void deleteMassReport(report)}>{deletingMassId === report.id ? "Đang xóa..." : "Xóa"}</button>}</div></td></tr>)}
-        {!pageRows.length && <tr><td colSpan={11} className="empty-row">{massReports.length ? "Không tìm thấy báo cáo phù hợp." : "Chưa có báo cáo 1K · 2K · 5K · 10K."}</td></tr>}
+        {pageRows.map((report) => <tr data-progress="true" onClick={e=>{if(!(e.target as Element).closest("button,a,input,select,.row-actions"))setProgressReport(report)}} key={report.id}><td><button type="button" className="evaluation-form-link" onClick={()=>setProgressReport(report)}>{report.evaluationNo || report.evaluationType} · {report.lots.length} LOT</button>{report.linkKey&&<small>↗ {report.linkKey}</small>}</td><td><span className={`type-badge ${colors[report.evaluationType] || "blue"}`}>{report.evaluationType}</span></td><td><strong>{report.product || "-"}</strong></td><td><strong>{report.formFactor || "-"}</strong></td><td>{report.classification || "-"}</td><td>{report.density.split(", ").map((density,index)=><div key={index}>{density}</div>)}</td><td className="mass-part-nos">{reportPartNos(report).map((partNo)=><div key={partNo}>{partNo}</div>)}</td><td><strong>{report.startStep || "-"}</strong></td><td><strong>{fmtCount(report.quantity)}</strong></td><td><span className={`status ${report.status.replaceAll(" ", "-").toLowerCase()}`}><i />{report.status}</span></td><td><div className="row-actions mass-list-actions">{canEdit && <button type="button" className="update-data-button" onClick={() => openExistingMassReport(report)}>Update</button>}<button type="button" className="report-excel-button" onClick={() => exportMassReport(report)}>Excel Report</button>{canEdit && <button type="button" className="delete-button" disabled={deletingMassId === report.id} onClick={() => void deleteMassReport(report)}>{deletingMassId === report.id ? "Đang xóa..." : "Xóa"}</button>}</div></td></tr>)}
+        {!pageRows.length && <tr><td colSpan={11} className="empty-row">{massReports.length ? "Không tìm thấy báo cáo phù hợp." : "Chưa có báo cáo 1K · 2K · 3K · 5K · 10K."}</td></tr>}
       </tbody></table></div>
       <footer className="evaluation-list-footer"><span>{`Hiển thị ${filtered.length?(safePage-1)*massPageSize+1:0} - ${Math.min(safePage*massPageSize,filtered.length)} của ${filtered.length} bản ghi`}</span><label>Hiển thị <select value={massPageSize} onChange={(event)=>{setMassPageSize(Number(event.target.value));setMassPage(1);}}><option>10</option><option>20</option><option>50</option></select> bản ghi / trang</label><nav className="evaluation-pagination"><button disabled={safePage===1} onClick={()=>setMassPage(Math.max(1,safePage-1))}>←</button>{visiblePages.map((page)=><button key={page} className={page===safePage?"active":""} onClick={()=>setMassPage(page)}>{page}</button>)}<button disabled={safePage===pageCount} onClick={()=>setMassPage(Math.min(pageCount,safePage+1))}>→</button></nav></footer>
     </section>;
@@ -2571,7 +2566,7 @@ export default function Home() {
           </div>
         </div>
         <nav>
-          {nav
+          {nav.filter(n=>n.id!=="settings"||role==="admin")
             .map((n) => (
               <button
                 key={n.id}
@@ -2624,7 +2619,7 @@ export default function Home() {
             </button>
           </div>
         </header>
-        <div className="content"><p className="muted">{me?.user?.department || ""}</p><datalist id="catalog-products">{catalogItems.filter(x=>x.active && x.kind==="product").map(x=><option key={x.code} value={x.label}/>)}</datalist>
+        <div className="content"><div className="qe-dept">{role==="admin"?<select aria-label="MDL / SSD" value={sessionStorage.getItem("evaluationPart")||(me?.user?.department==="SSD"?"ssd":["Module","MDL"].includes(me?.user?.department||"")?"mdl":"legacy")} onChange={e=>{sessionStorage.setItem("evaluationPart",e.target.value);location.reload()}}><option value="legacy">{language==="vi"?"Chưa phân bộ phận":language==="en"?"Unassigned":"미분류"}</option><option value="mdl">MDL</option><option value="ssd">SSD</option></select>:me?.user?.department}</div><datalist id="catalog-products">{catalogItems.filter(x=>x.active && x.kind==="product").map(x=><option key={x.code} value={x.label}/>)}</datalist>
           {view==="settings" && role==="admin" && <CatalogSettings onCatalog={(items,links)=>{setCatalogItems(items);setProductLinks(links || [])}}/>}
           <section className="overview-head">
             <div>
@@ -2634,7 +2629,7 @@ export default function Home() {
             {canEdit && (view === "list") && (
               <div className="entry-actions">
                 {view === "list" && <button className="primary mass-report-entry-button" onClick={openNewMassReport}>
-                  ＋ Tạo Lot báo cáo 1K · 2K · 5K · 10K
+                  ＋ Tạo Lot báo cáo 1K · 2K · 3K · 5K · 10K
                 </button>}
                 <button className="primary manual-button" onClick={openManual}>
                   ＋ Nhập thủ công
@@ -2686,21 +2681,25 @@ export default function Home() {
             <div className="mass-modal-body">
               <section className="mass-sheet-header">
                 <table className="mass-sheet-info"><tbody>
-                  <tr><th>No</th><td><select required value={massDraft.evaluationNo} onChange={(event)=>{const no=event.target.value;const matches=data.filter((item)=>item.evaluationNo===no);const newest=[...matches].sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||""))[0];const partNos=[...new Set(matches.map((item)=>item.partNo).filter(Boolean))];setMassDraft((current)=>({...current,evaluationNo:no,product:newest?.product||current.product,formFactor:newest?.formFactor||current.formFactor,density:[...new Set(matches.map((item)=>item.density).filter(Boolean))].join(", ")||current.density,partId:[...new Set(partNos.map((partNo)=>partNo.slice(0,22)))].join(", ")||current.partId}));}}><option value="">Chọn No.</option>{massDraft.evaluationNo&&!data.some((item)=>item.evaluationNo===massDraft.evaluationNo)&&<option value={massDraft.evaluationNo}>{massDraft.evaluationNo}</option>}{[...new Set(data.map((item)=>item.evaluationNo).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"vi",{numeric:true})).map((no)=><option key={no}>{no}</option>)}</select></td><th>Start Step</th><td><select value={massDraft.startStep} onChange={(event)=>{const startStep=event.target.value;setMassDraft((current)=>({...current,startStep,lane:startStep===defaultManualStages[0]?current.lane:""}));}}>{[...new Set([...defaultManualStages,...catalogItems.filter(x=>x.active && x.kind==="step").map(x=>x.label)])].map((stage)=><option key={stage}>{stage}</option>)}</select></td></tr>
+                  <tr><th>No</th><td><input required list="mass-numbers" value={massDraft.evaluationNo} onChange={e=>setMassDraft(c=>({...c,evaluationNo:e.target.value}))}/><datalist id="mass-numbers">{listEvaluationNos.map(no=><option key={no} value={no}/>)}</datalist></td><th>Start Step</th><td><select value={massDraft.startStep} onChange={(event)=>{const startStep=event.target.value;setMassDraft((current)=>({...current,startStep,lane:startStep===defaultManualStages[0]?current.lane:""}));}}>{[...new Set([...defaultManualStages,...catalogItems.filter(x=>x.active && x.kind==="step").map(x=>x.label)])].map((stage)=><option key={stage}>{stage}</option>)}</select></td></tr>
                   <tr><th>Eval Type</th><td><div className="mass-sheet-eval"><select value={massEvaluationTypes.includes(massDraft.evaluationType)?massDraft.evaluationType:"__custom__"} onChange={(event)=>setMassDraft((current)=>({...current,evaluationType:event.target.value==="__custom__"?"":event.target.value}))}>{[...new Set([...massEvaluationTypes,...catalogItems.filter(x=>x.active && x.kind==="evaluationType").map(x=>x.label)])].map((type)=><option key={type}>{type}</option>)}<option value="__custom__">Nhập tự do</option></select>{!massEvaluationTypes.includes(massDraft.evaluationType)&&<input required value={massDraft.evaluationType} onChange={(event)=>setMassDraft((current)=>({...current,evaluationType:event.target.value}))}/>}</div></td><th>Q&apos;ty</th><td><input readOnly value={massQtyTotal || ""}/></td></tr>
                   <tr><th>Phân loại</th><td><input list="mass-classifications" value={massDraft.classification} onChange={(event)=>setMassDraft((current)=>({...current,classification:event.target.value}))}/></td><th>ASSY Lane</th><td><select value={massDraft.lane} onChange={(event)=>setMassDraft((current)=>({...current,lane:event.target.value}))}><option value="">Chọn Lane</option>{[...new Set([...catalogItems.filter(x=>x.active && x.kind==="lane").map(x=>x.label)])].map((lane)=><option key={lane}>{lane}</option>)}</select></td></tr>
                   <tr><th>Product / Model</th><td><input list="catalog-products" value={massDraft.product} onChange={e=>setMassDraft(c=>({...c,product:e.target.value}))}/></td><th>Status</th><td><select value={massDraft.status} onChange={(event)=>setMassDraft((current)=>({...current,status:event.target.value}))}><option>Chờ thực hiện</option><option>Đang đánh giá</option><option>Hold</option><option>ISSUE</option><option>Pending</option><option>Hoàn thành</option></select></td></tr>
-                  <tr><th>Form Factor</th><td><input readOnly value={massDraft.formFactor}/></td><th>Reason</th><td><input value={massDraft.reason} placeholder="Nhập Reason" onChange={(event)=>setMassDraft((current)=>({...current,reason:event.target.value}))}/></td></tr>
+                  <tr><th>Form Factor</th><td><input list="mass-forms" value={massDraft.formFactor} onChange={e=>setMassDraft(c=>({...c,formFactor:e.target.value}))}/><datalist id="mass-forms">{formFactorOptions.map(v=><option key={v}>{v}</option>)}</datalist></td><th>Reason</th><td><input value={massDraft.reason} placeholder="Nhập Reason" onChange={(event)=>setMassDraft((current)=>({...current,reason:event.target.value}))}/></td></tr>
                 </tbody></table>
                 <table className="mass-sheet-part-density"><thead><tr><th>✧ Part ID</th><th>✧ Density</th></tr></thead><tbody>{Array.from({length:4},(_item,index)=>{const row=massPartDensityRows[index];return <tr key={index}><td>{row?.partId||""}</td><td>{row?.density||""}</td></tr>;})}</tbody></table>
               </section>
-              <datalist id="mass-classifications">{catalogItems.filter(x=>x.active && x.kind==="classification").map(x=><option key={x.code} value={x.label}/>)}</datalist>
+              <datalist id="mass-classifications">{classes.map(v=><option key={v} value={v}/>)}</datalist>
               <section className="mass-lot-section mass-lot-sheet-section">
-                <details open><summary>Nhập danh sách LOT</summary>
-                 <textarea rows={4} value={bulkLots} onChange={e=>setBulkLots(e.target.value)} placeholder="LOT ID / Part No. + LOT ID (Excel)"/>
-                 <button type="button" disabled={busy||!bulkLots.trim()} onClick={()=>void importBulkLots(false)}>Thêm danh sách</button>
-                 <button type="button" disabled={busy||!bulkLots.trim()} onClick={()=>void importBulkLots(true)}>Thêm và lấy MES</button>
-                </details>
+                <ScopeFields lang={language} draft={massDraft} change={(patch:Partial<MassDraft>)=>setMassDraft(c=>({...c,...patch}))} records={[...data,...massReports]} items={catalogItems}/>
+                <LotEntry lang={language} busy={busy} initial="" onApply={rows=>{
+                  const kept=massDraft.lots.filter(l=>l.lotNo||l.partNo||l.quantity||l.rawText||l.lane||Object.keys(l.stages).length);
+                  const dup=rows.find(r=>kept.some(l=>l.lotNo.trim().toUpperCase()===r.lotNo));
+                  if(dup)throw Error("Duplicate LOT: "+dup.lotNo);
+                  if(kept.length+rows.length>500)throw Error("Max 500 LOT");
+                  const lots=[...kept,...rows.map(r=>({...emptyMassLot(),...r}))];
+                  setMassDraft(c=>syncMassDraftFromLots(c,lots));
+                }}/>
                 <div className="mass-lot-list-title">✧ Danh sách các Lot đánh giá</div>
                 <div className="mass-lot-table-wrap"><table className="mass-lot-table mass-lot-sheet-table"><colgroup><col className="mass-data-col"/><col className="mass-part-col"/><col className="mass-lot-col"/><col className="mass-qty-col"/>{massVisibleStages.flatMap((stage) => massStageFields(stage).map((field)=><col key={`${stage}-${field}`} className={`mass-${field === "equipment" ? "eqp" : field === "yield" ? "yld" : field}-col`}/>))}<col className="mass-status-col"/></colgroup><thead>
                   <tr><th rowSpan={2}>Data</th><th rowSpan={2}>Part No.</th><th rowSpan={2}>LOT NO.</th><th rowSpan={2}>Q&apos;ty</th>{massVisibleStages.map((stage)=><th key={stage} colSpan={massStageFields(stage).length}>{massStageLabel(stage)}</th>)}<th rowSpan={2}>Status</th></tr>
@@ -2737,6 +2736,13 @@ export default function Home() {
           </section>
         </div>
       )}
+      {progressReport&&<div className="modal-backdrop" onMouseDown={()=>setProgressReport(null)}>
+          <section className="excel-detail-modal qe-report" role="dialog" aria-modal="true" aria-label={progressReport.evaluationNo} onMouseDown={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")setProgressReport(null)}}>
+            <div className="modal-head"><div><h2>{progressReport.evaluationType} · {progressReport.evaluationNo}</h2>
+            <p>{progressReport.product} · {progressReport.formFactor} · {progressReport.quantity.toLocaleString()} PCS</p></div>
+            <button autoFocus type="button" aria-label="Close" onClick={()=>setProgressReport(null)}>×</button></div>
+            <div className="excel-detail-body"><LotProgress key={progressReport.id} lang={language} reportId={progressReport.id} lots={progressReport.lots.map(l=>({...l,status:l.status||progressReport.status}))}/></div>
+          </section></div>}
       {detailLot && (
         <div className="modal-backdrop" onMouseDown={() => !detailBusy && setDetailLot(null)}>
           <section className="excel-detail-modal" onMouseDown={(event) => event.stopPropagation()}>
@@ -2749,15 +2755,12 @@ export default function Home() {
               <button type="button" onClick={() => setDetailLot(null)}>×</button>
             </div>
             <div className="excel-detail-body">
-              <section><button type="button" disabled={mesBusy} onClick={()=>void loadMesDetail(detailLot.id,true)}>{language==='vi'?'Làm mới MES':language==='ko'?'MES 새로고침':'Refresh MES'}</button>
-              {mesBusy&&<span>{language==='vi'?'Đang tải MES…':language==='ko'?'MES 로딩 중':'Loading MES…'}</span>}{mesError&&<p role="alert">{mesError}</p>}
-              {mesDetail?.syncedAt&&<p>MES · {mesDetail.syncedAt}</p>}
-              {mesDetail?.summary&&[mesDetail.summary,...(mesDetail.related||[])].map((lot:any)=><details key={lot.lotId}><summary>{lot.lotId} · {lot.status}</summary>
-               <table><thead><tr><th>Step</th><th>Input</th><th>Output</th><th>Status</th></tr></thead><tbody>{Object.entries(lot.steps||{}).flatMap(([step,visits]:any)=>visits.map((v:any,i:number)=><tr key={step+i}><td>{step} · {i+1}</td><td>{v.inAt} · {v.in}</td><td>{v.outAt} · {v.out}</td><td>{v.state}</td></tr>))}</tbody></table></details>)}</section>
+              <LotProgress key={detailLot.id} lang={language} evaluationId={detailLot.id} lots={[{...detailLot,step:detailLot.currentStep||detailLot.step}]}/>
+
               <div className="excel-detail-scroll">
                 <table className="excel-summary-table">
                   <thead><tr><th>No</th><th>EVAL TYPE</th><th>Phân loại</th><th>Product</th><th>Density</th><th>Part No.</th><th>SMT Lot</th><th>Lot Current</th><th>Total Q&apos;ty</th><th>Plan Date In</th><th>Actual Date In</th><th>전산 Status</th><th>Current Step</th></tr></thead>
-                  <tbody><tr><td>{detailLot.evaluationNo}</td><td>{detailLot.evaluationType}</td><td>{detailLot.evaluationContent}</td><td>{detailLot.product}</td><td>{detailLot.density}</td><td>{detailLot.partNo}</td><td>{noteValue(detailLot.note, ["SMT Lot"])}</td><td>{detailLot.lotNo}</td><td>{detailLot.quantity}</td><td>{fmtPlanDate(detailLot.targetDate)}</td><td>{detailLot.startDate ? fmtPlanDate(detailLot.startDate) : ""}</td><td>{detailLot.status}</td><td>{detailLot.currentStep || detailLot.step}</td></tr></tbody>
+                  <tbody><tr><td>{detailLot.evaluationNo} {detailLot.linkKey&&<small>↗ {detailLot.linkKey}</small>}<small>{JSON.parse(detailLot.targets||"[]").map((r:any)=>[r.line,r.machine].filter(Boolean).join(" / ")).join(" · ")}</small></td><td>{detailLot.evaluationType}</td><td>{detailLot.evaluationContent}</td><td>{detailLot.product}</td><td>{detailLot.density}</td><td>{detailLot.partNo}</td><td>{noteValue(detailLot.note, ["SMT Lot"])}</td><td>{detailLot.lotNo}</td><td>{detailLot.quantity}</td><td>{fmtPlanDate(detailLot.targetDate)}</td><td>{detailLot.startDate ? fmtPlanDate(detailLot.startDate) : ""}</td><td>{detailLot.status}</td><td>{detailLot.currentStep || detailLot.step}</td></tr></tbody>
                 </table>
               </div>
               <div className="excel-detail-scroll stage-detail-scroll">
@@ -2840,7 +2843,7 @@ export default function Home() {
               <div>
                 <span>NHẬP DỮ LIỆU ĐÁNH GIÁ</span>
                 <h2>{manualDraft.evaluationId ? "Update Data" : manualFromMassReport ? "Tạo Lot mới" : "Tạo Lot thủ công"}</h2>
-                <p>{manualDraft.evaluationId ? "Bổ sung Track In / Track Out cho các công đoạn tiếp theo chưa cập nhật." : manualFromMassReport ? "Tạo Lot báo cáo 1K · 2K · 5K · 10K và nhập dữ liệu theo từng công đoạn." : "Nhập thông tin Lot và thời gian Track In / Track Out theo từng công đoạn."}</p>
+                <p>{manualDraft.evaluationId ? "Bổ sung Track In / Track Out cho các công đoạn tiếp theo chưa cập nhật." : manualFromMassReport ? "Tạo Lot báo cáo 1K · 2K · 3K · 5K · 10K và nhập dữ liệu theo từng công đoạn." : "Nhập thông tin Lot và thời gian Track In / Track Out theo từng công đoạn."}</p>
               </div>
               <div className="manual-head-actions">
                 <button type="button" className="see-lot-update-button" onClick={openSeeUpdate}>↑ Update See Lot</button>
@@ -2859,46 +2862,51 @@ export default function Home() {
             {error && <div className="form-error">{error}</div>}
             {seeFileMessage && <div className="see-lot-message">{seeFileMessage}</div>}
             <div className="manual-body">
+              <ScopeFields lang={language} draft={manualDraft} change={(patch:Partial<ManualDraft>)=>setManualDraft(c=>({...c,...patch}))} records={[...data,...massReports]} items={catalogItems}/>
+              {!manualDraft.evaluationId&&!batchRows.length&&<LotEntry lang={language} busy={busy} initial={manualDraft.lotCurrent||manualDraft.smtLot} onApply={rows=>{
+                const first=rows[0];
+                if(rows.length===1){
+                  if(first.partNo)setManualPartNo(first.partNo);
+                  setManualDraft(c=>({...c,lotCurrent:first.lotNo,quantity:first.quantity||c.quantity}));return;
+                }
+                if(manualFromMassReport||manualDraft.lotCurrent||manualDraft.smtLot)throw Error("Single LOT · "+(manualDraft.lotCurrent||manualDraft.smtLot||"Mass report"));
+                setBatchRows(rows.map(r=>({...r,partNo:r.partNo||manualDraft.partNo,quantity:r.quantity||manualDraft.quantity})));
+              }}/>}
+              {!!batchRows.length&&<div className="qe-batch"><button type="button" onClick={()=>setBatchRows([])}>× {batchRows.length} LOT</button>
+                <table><thead><tr><th>LOT</th><th>Part No.</th><th>Qty</th></tr></thead><tbody>{batchRows.map((row,i)=><tr key={row.lotNo}><td>{row.lotNo}</td>
+                <td><input value={row.partNo} onChange={e=>setBatchRows(batchRows.map((r,j)=>i===j?{...r,partNo:e.target.value.toUpperCase()}:r))}/></td>
+                <td><input type="number" required min={1} value={row.quantity||""} onChange={e=>setBatchRows(batchRows.map((r,j)=>i===j?{...r,quantity:Number(e.target.value)}:r))}/></td></tr>)}</tbody></table></div>}
               <section className="manual-info-table-wrap">
                 <table className="manual-info-table">
                   <tbody>
                     <tr>
                       <th>{manualDraft.evaluationType || "DOE"} No.</th>
-                      <td className="auto-data-cell"><datalist id="evaluation-no-options">{listEvaluationNos.map(no=><option key={no} value={no}/>)}</datalist><input className="auto-data-input manual-no-input" list="evaluation-no-options" required={manualFromMassReport} inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={manualDraft.evaluationNo} onBlur={()=>{
-                        const prior=data.filter(x=>x.evaluationNo===manualDraft.evaluationNo).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
-                        if(prior)setManualDraft(c=>({...c,product:c.product||prior.product,formFactor:c.formFactor||prior.formFactor,classification:c.classification||prior.evaluationContent,partNo:c.partNo||prior.partNo,density:c.density||prior.density}));
-                      }} onChange={(event) => setManualValue("evaluationNo", event.target.value.replace(/\D/g, ""))} /></td>
+                      <td className="auto-data-cell"><datalist id="evaluation-no-options">{listEvaluationNos.map(no=><option key={no} value={no}/>)}</datalist><input className="auto-data-input manual-no-input" list="evaluation-no-options" required={manualFromMassReport} maxLength={50} autoComplete="off" value={manualDraft.evaluationNo} onChange={event=>setManualValue("evaluationNo",event.target.value)} /></td>
                       <th>SMT Lot</th>
-                      <td><input value={manualDraft.smtLot} onChange={(event) => setManualValue("smtLot", event.target.value.toUpperCase())} /></td>
+                      <td><input disabled={!!batchRows.length} value={manualDraft.smtLot} onChange={(event) => setManualValue("smtLot", event.target.value.toUpperCase())} /></td>
                       <th>Lot Current</th>
-                      <td><input required={manualFromMassReport} value={manualDraft.lotCurrent} onChange={(event) => setManualValue("lotCurrent", event.target.value.toUpperCase())} /></td>
+                      <td><input required={manualFromMassReport} disabled={!!batchRows.length} value={manualDraft.lotCurrent} onChange={(event) => setManualValue("lotCurrent", event.target.value.toUpperCase())} /></td>
                     </tr>
                     <tr>
                       <th>Eval Type <b>*</b></th>
                       <td><div className="eval-type-combo"><select required value={(manualFromMassReport ? massEvaluationTypes : listEvaluationTypes).includes(manualDraft.evaluationType) ? manualDraft.evaluationType : "__custom__"} onChange={(event) => setManualValue("evaluationType", event.target.value === "__custom__" ? "" : event.target.value)}>{(manualFromMassReport ? massEvaluationTypes : listEvaluationTypes).map((type) => <option key={type} value={type}>{type}</option>)}<option value="__custom__">Nhập tự do</option></select>{!(manualFromMassReport ? massEvaluationTypes : listEvaluationTypes).includes(manualDraft.evaluationType) && <input required autoFocus value={manualDraft.evaluationType} onChange={(event) => setManualValue("evaluationType", event.target.value)} placeholder="Nhập Eval Type" />}</div></td>
                       <th>Part No.</th>
-                      <td><input required={manualFromMassReport} value={manualDraft.partNo} onChange={(event) => setManualPartNo(event.target.value)} /></td>
+                      <td><input required={manualFromMassReport} disabled={!!batchRows.length} value={manualDraft.partNo} onChange={(event) => setManualPartNo(event.target.value)} /></td>
                       <th>Plan Date</th>
                       <td><input value={manualDraft.planDateIn} onChange={(event) => setManualValue("planDateIn", event.target.value)} maxLength={10} inputMode="numeric" /></td>
                     </tr>
                     <tr>
                       <th>Phân loại</th>
                       <td><input list="manual-classification-options" value={manualDraft.classification} onChange={(event) => setManualValue("classification", event.target.value)} />
-                      <datalist id="manual-classification-options">{[...new Set(["NEW PRODUCT","PRODUCT","LANE",...catalogItems.filter(x=>x.active && x.kind==="classification").map(x=>x.label),...listClassifications])].map(v=><option key={v} value={v}/>)}</datalist></td>
+                      <datalist id="manual-classification-options">{[...new Set([...classes,...listClassifications])].map(v=><option key={v} value={v}/>)}</datalist></td>
                       <th>Q&apos;ty <b>*</b></th>
-                      <td><input required type="number" min="1" value={manualDraft.quantity || ""} onChange={(event) => setManualValue("quantity", Number(event.target.value))} /></td>
+                      <td><input disabled={!!batchRows.length} required type="number" min="1" value={manualDraft.quantity || ""} onChange={(event) => setManualValue("quantity", Number(event.target.value))} /></td>
                       <th>Current Step</th>
                       <td className="auto-data-cell"><input className="auto-data-input" readOnly value={[...manualDraft.stages].reverse().find((stage) => stage.trackIn || stage.trackOut || stage.outputQty)?.stage || ""} /></td>
                     </tr>
                     <tr>
-                      <th>Product / Model <b>*</b></th>
-                      <td><button type="button" onClick={async()=>{
-                        const code=window.prompt((language==='vi'?'Mã sản phẩm mới':language==='ko'?'새 제품 코드':'New product code'));if(!code)return;
-                        const label=window.prompt((language==='vi'?'Tên sản phẩm':language==='ko'?'제품 이름':'Product name'),code);if(!label)return;
-                        const r=await fetch("/api/evaluation/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({createOnly:true,kind:"product",code,label})});
-                        const p=await r.json();if(!r.ok){setError(p.error);return}
-                        setCatalogItems(p.items);setManualValue("product",label);
-                      }}>＋</button></td><td className="auto-data-cell"><input className="auto-data-input" required list="catalog-products" value={manualDraft.product} onChange={(event) => setManualValue("product", event.target.value)} /></td>
+                      <th>Product / Model {!/LINE|EQUIPMENT|EQP|MACHINE/i.test(manualDraft.classification)&&<b>*</b>}</th>
+                      <td className="auto-data-cell"><input className="auto-data-input" required={!/LINE|EQUIPMENT|EQP|MACHINE/i.test(manualDraft.classification)} list="catalog-products" value={manualDraft.product} onChange={(event) => setManualValue("product", event.target.value)} /></td>
                       <th>Density</th>
                       <td className="auto-data-cell"><input className="auto-data-input" readOnly value={manualDraft.density} /></td>
                       <th className="empty-label" /><td className="empty-value" />
@@ -2913,7 +2921,7 @@ export default function Home() {
                   </tbody>
                 </table>
               </section>
-              <section className="manual-processes">
+              <section className="manual-processes" style={batchRows.length?{display:"none"}:undefined}>
                 <div className="process-heading">
                   <div>
                     <strong>Công đoạn đánh giá</strong>

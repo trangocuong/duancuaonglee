@@ -9,6 +9,27 @@ import * as manual from './app/api/manual/route';
 import * as imports from './app/api/import/route';
 import * as massReports from './app/api/mass-reports/route';
 const handlers:Record<string,Record<string,Function>> = {catalog,evaluations,history,timeline,manual,import:imports,'mass-reports':massReports};
+// All writes are enclosed by the LAN worker's atomicResponse transaction.
+async function manualBatch(request:Request) {
+  await requireRole(request,'editor');
+  const body=await request.json() as any;
+  if(!Array.isArray(body.rows)||!body.rows.length||body.rows.length>50||body.evaluationId)
+    return Response.json({error:'1–50 LOT'},{status:400});
+  const {rows,...common}=body;
+  for(const row of rows) {
+    const lot=String(row.lotNo||'').trim().toUpperCase();
+    if(!/^[A-Z0-9_-]{1,60}$/.test(lot)) return Response.json({error:'Invalid LOT: '+lot},{status:400});
+    const child=new Request(request.url,{method:'POST',body:JSON.stringify({
+      ...common,createOnly:true,lotCurrent:lot,smtLot:'',partNo:row.partNo,
+      quantity:row.quantity,density:String(row.partNo||'').slice(5,8)||common.density,
+      stages:[],splitLots:[]
+    })});
+    bindContext(child,getContext(request));
+    const response=await manual.POST(child);
+    if(!response.ok) return response;
+  }
+  return Response.json({count:rows.length},{status:201});
+}
 async function users(request:Request) {
   await requireRole(request,'admin');
   const {env,user:actor} = getContext(request);
@@ -30,6 +51,7 @@ export async function handleEvaluationApi(request:Request,env:any,user:any) {
     const name = new URL(request.url).pathname.slice('/api/evaluation/'.length);
     let response:Response;
     if (name==='auth/session' && request.method==='GET') { await requireRole(request,'viewer'); response = Response.json(await getAppUser(request)); }
+    else if (name==='manual-batch' && request.method==='POST') response=await manualBatch(request);
     else if (name==='users') response = await users(request);
     else {
       const handler = handlers[name]?.[request.method];

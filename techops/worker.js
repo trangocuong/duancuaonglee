@@ -1,3 +1,4 @@
+import { evaluationScope } from './src/modules/evaluation-scope.js';
 import { evaluationMes } from './src/routes/evaluation-mes.js';
 import { operations } from "./src/routes/operations.js";
 import appPackage from "./package.json" with { type: "json" };
@@ -144,11 +145,11 @@ async function dispatch(request,env,ctx,audit) {
         return handleChangePassword(request, env, user);
       }
 
-      if (path === "/api/evaluation/mes-sync" && ["GET","POST"].includes(method)) return evaluationMes(request,env,user);
+      if (path === "/api/evaluation/mes-sync" && ["GET","POST"].includes(method)) return evaluationMes(request,evaluationScope(request,env,user),user);
       if (path.startsWith("/api/evaluation/")) {
         if (env.DB.atomicResponse && !["GET","HEAD"].includes(method))
-          return await env.DB.atomicResponse(DB=>handleEvaluationApi(request,{...env,DB},user));
-        return handleEvaluationApi(request,env,user);
+          return await env.DB.atomicResponse(DB=>handleEvaluationApi(request,evaluationScope(request,{...env,DB},user),user));
+        return handleEvaluationApi(request,evaluationScope(request,env,user),user);
       }
       if (path.startsWith("/evaluation/") && method === "GET") return evaluationAsset(request, user);
 

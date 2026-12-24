@@ -56,3 +56,37 @@
 .evaluation-list-table.mass-report-list th:nth-child(9) { width:7% !important; }
 .evaluation-list-table.mass-report-list th:nth-child(10) { width:9% !important; }
 .evaluation-list-table.mass-report-list th:nth-child(11) { width:16% !important; }
+
+.qe-dept{display:flex;justify-content:flex-end;margin:0 0 6px}
+.qe-scope,.qe-entry,.qe-settings form,.qe-pair{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.qe-entry,.qe-scope{flex:none;padding:7px 0;font-size:13px}
+.qe-entry textarea{flex:1 1 260px;min-width:0;resize:vertical;font:inherit}
+.qe-entry [role=alert]{color:#b43b2e;flex-basis:100%}
+.qe-scope small{flex-basis:100%;overflow-wrap:anywhere}
+.qe-pair input{max-width:135px}
+.qe-batch{max-height:180px;overflow:auto}
+.qe-batch table,.qe-settings table{width:100%;border-collapse:collapse}
+.qe-batch td,.qe-settings :is(td,th){padding:7px;text-align:left;border-bottom:1px solid #d7e1ea}
+.qe-settings form{padding:16px 0;align-items:end}
+.qe-settings label{display:grid;gap:5px;font-size:13px}
+.qe-settings label:has(input[type=checkbox]){display:flex;align-items:center;min-height:34px}
+.qe-settings h3{flex-basis:100%;margin:0}
+.qe-settings .evaluation-type-tabs{display:flex;gap:6px;flex-wrap:wrap}
+:is(.qe-entry,.qe-scope,.qe-batch,.qe-settings,.qe-dept) :is(input:not([type=checkbox]),textarea,select,button){padding:7px 10px;border-radius:6px;border:1px solid #c8d5e3;background:white;color:#243d57;font-size:13px}
+:is(.qe-entry,.qe-scope,.qe-batch,.qe-settings) button{cursor:pointer;font-weight:600}
+.qe-entry button:last-of-type,.qe-settings button.active,.qe-settings form button:not([type]){color:white;background:#165ba7;border-color:#165ba7}
+.qe-entry button:disabled{opacity:.5;cursor:default}
+
+tr[data-progress]{cursor:pointer}
+tr[data-progress]:hover td{background-color:#eaf4ff}
+.qe-report.excel-detail-modal{width:min(1100px,96vw);max-height:90vh}
+.qe-progress{padding:12px 0;min-width:0;flex-shrink:0}
+.qe-progress-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:10px}
+.qe-progress-head span{margin-left:auto;color:#52677c}
+.qe-progress-head :is(input,button){border:1px solid #c7d6e6;background:#fff;color:#1f507d;padding:7px 10px;border-radius:6px}
+.qe-progress-grid{max-height:44vh;overflow:auto}
+.qe-progress table{width:100%;border-collapse:collapse;font-size:13px}
+.qe-progress :is(th,td){text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px solid #d8e4ee}
+.qe-progress th{background:#eff5fb;color:#305270;position:sticky;top:0}
+.qe-progress summary{cursor:pointer;color:#215d95;padding:9px 0}
+.qe-progress details{overflow:auto}
