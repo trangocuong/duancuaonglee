@@ -1,3 +1,5 @@
+> Tài liệu lịch sử. Xem [bàn giao ngày 25/12/2026](techops/BAN_GIAO_HE_THONG.md) để biết tình trạng hiện tại.
+
 # Báo Cáo Triển Khai: Tối Ưu Hoá Hệ Thống Chạy Mạng LAN Nội Bộ (100% Offline)
 
 Hệ thống TechOps đã được cấu hình và tối ưu hoá hoàn chỉnh để hoạt động độc lập trên **máy chủ mạng LAN nội bộ** trong phân xưởng/nhà máy mà không phụ thuộc vào kết nối Internet hay dịch vụ đám mây bên ngoài.

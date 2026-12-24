@@ -1,3 +1,5 @@
+> Tài liệu lịch sử. Xem [bàn giao ngày 25/12/2026](techops/BAN_GIAO_HE_THONG.md) để biết tình trạng hiện tại.
+
 # Kế hoạch Tối ưu hoá Hệ thống chạy Mạng LAN Nội bộ (Offline 100%)
 
 ## [Goal Description]

@@ -1,3 +1,5 @@
+> [Bàn giao hiện tại và giới hạn đã biết](BAN_GIAO_HE_THONG.md) · [Hướng dẫn cho bản clone](../HUONG_DAN_BAN_GIAO_VA_PHAT_TRIEN_TIEP.md)
+
 # TechOps LAN
 
 ## Chạy hoàn toàn trong mạng nội bộ

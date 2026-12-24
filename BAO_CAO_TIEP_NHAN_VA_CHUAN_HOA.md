@@ -1,3 +1,5 @@
+> Tài liệu lịch sử. Xem [bàn giao ngày 25/12/2026](techops/BAN_GIAO_HE_THONG.md) để biết tình trạng hiện tại.
+
 # BÁO CÁO TIẾP NHẬN DỰ ÁN & ĐỀ XUẤT CHUẨN HÓA KIẾN TRÚC
 **Hệ thống:** TechOps Work Manager (Phiên bản Web 1.7.7 / LOT Tracker 1.2.9)  
 **Ngày cập nhật:** 29/10/2026 (Phiên bản cập nhật sau khi xử lý tính năng User Profile & Data)  
