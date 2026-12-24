@@ -14,7 +14,7 @@ function include(rel,target=rel) {
   } else files[target]=new Uint8Array(fs.readFileSync(file));
 }
 for(const rel of ["src","database","evaluation/generated","evaluation/schema.sql","worker.js","server.mjs","preview.mjs",
-  "scripts/backup-db.mjs","scripts/restore-db.mjs","start-lan.bat","README.md","tests/lan.mjs","tests/backups.mjs","tests/local-i18n.mjs",
+  "scripts/backup-db.mjs","scripts/restore-db.mjs","scripts/lan-launcher.mjs","start-lan.bat","tat-server.bat","chay-ngam-lan.vbs","README.md","tests/lan.mjs","tests/backups.mjs","tests/local-i18n.mjs",
   "node_modules/xlsx/xlsx.mjs","node_modules/xlsx/package.json","node_modules/xlsx/LICENSE"]) include(rel);
 for(const pkg of ["react","react-dom","drizzle-orm","fflate"]) {
   const license=fs.readdirSync(path.join(root,"node_modules",pkg)).find(name=>/^licen[cs]e/i.test(name));

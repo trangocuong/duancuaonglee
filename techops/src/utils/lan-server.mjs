@@ -6,7 +6,7 @@ import { lanPeer } from "./lan-helpers.js";
 
 const maxBody=32*1024*1024;
 export function createLanServer(DB) {
-  const env={DB,LAN_MODE:true,REQUIRE_ADMIN_APPROVAL:true,SETUP_TOKEN:crypto.randomUUID()};
+  const env={MES_URL:process.env.MES_URL,DB,LAN_MODE:true,REQUIRE_ADMIN_APPROVAL:true,SETUP_TOKEN:crypto.randomUUID()};
   let setupComplete=false;
   const peers=Object.values(os.networkInterfaces()).flat().filter(i=>i.family==="IPv4" && !i.internal);
   const streams=new Set();

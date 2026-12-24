@@ -1,3 +1,4 @@
+import { evaluationMes } from './src/routes/evaluation-mes.js';
 import { operations } from "./src/routes/operations.js";
 import appPackage from "./package.json" with { type: "json" };
 import {
@@ -143,6 +144,7 @@ async function dispatch(request,env,ctx,audit) {
         return handleChangePassword(request, env, user);
       }
 
+      if (path === "/api/evaluation/mes-sync" && ["GET","POST"].includes(method)) return evaluationMes(request,env,user);
       if (path.startsWith("/api/evaluation/")) {
         if (env.DB.atomicResponse && !["GET","HEAD"].includes(method))
           return await env.DB.atomicResponse(DB=>handleEvaluationApi(request,{...env,DB},user));

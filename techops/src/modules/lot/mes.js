@@ -1,0 +1,53 @@
+import { summarizeLotEvents } from './lot-tracker.js';
+
+export function parseMesHistory(payload, lotId) {
+  if (payload.status !== 'PASS') throw Error('MES request failed');
+  const pages = String(payload.msg || '').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line.slice(line.indexOf('{'))));
+  const count = Number(pages[0]?.PAGES);
+  if (!count || pages.length !== count || new Set(pages.map(p => p.PAGENUM)).size !== count) throw Error('Incomplete MES history');
+  pages.sort((a,b) => a.PAGENUM-b.PAGENUM);
+  const columns = pages[0].COLUMNS;
+  const ids = new Set();
+  return pages.flatMap((page,index) => {
+    if (page.STATUS !== 'PASS' || Number(page.PAGES) !== count || Number(page.PAGENUM) !== index+1) throw Error('Invalid MES page');
+    const names = page.COLUMNS || columns;
+    if (!Array.isArray(names) || !names.includes('OBJECT_ID') || !names.includes('LOT_ID')) throw Error('Invalid MES columns');
+    return page.RESULT.map(values => {
+      if (values.length !== names.length) throw Error('Invalid MES row');
+      const row = Object.fromEntries(names.map((key,i) => [key,values[i]]));
+      if (row.LOT_ID !== lotId || !row.OBJECT_ID || ids.has(row.OBJECT_ID)) throw Error('Invalid MES LOT or duplicate event');
+      ids.add(row.OBJECT_ID);
+      return row;
+    });
+  });
+}
+
+export async function lookupMesLots(input, env, fetcher = fetch) {
+  const queue = [...new Set(String(input).toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+  if (!queue.length || queue.length > 50 || queue.some(id => !/^[A-Z0-9_-]{1,60}$/.test(id))) throw Error('Invalid LOT list (1–50)');
+  if (!env.MES_URL) throw Error('MES_URL is not configured');
+  const summaries = [], seen = new Set();
+  while (queue.length) {
+    const lotId = queue.shift();
+    if (seen.has(lotId)) continue;
+    if (seen.size >= 100) throw Error('MES follow-up limit exceeded');
+    seen.add(lotId);
+    const sql = 'SELECT A.*,B.LOT_ID AS RELATED_LOT_ID,B.EVENT_NAME AS RELATED_EVENT_NAME FROM MC_LOT_HIST A LEFT JOIN MC_LOT_HIST B ON B.OBJECT_ID=COALESCE(A.CHILD_EVENT_OBJECT_ID,A.PARENT_EVENT_OBJECT_ID) AND A.EVENT_NAME IN (\'Split\',\'Merge\') WHERE A.LOT_ID=:lotId ORDER BY A.EVENT_TMSTP DESC,A.EVENT_SEQ DESC,A.OBJECT_ID DESC';
+    const body = new FormData();
+    body.set('SUBJECT','HVMD.LH.DPIMGR');
+    body.set('REPLAYSUBJECT','HVMD.LH.HV.KTSP');
+    body.set('MSG',`SQLEXEC HDR=(DPIMGR,HVMD.LH.HV.KTSP,YODSELOT) QUERY="${sql}" PARAM=(${lotId})`);
+    const response = await fetcher(env.MES_URL,{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(30000)});
+    if (!response.ok) throw Error(`MES HTTP ${response.status}`);
+    const rows = parseMesHistory(await response.json(),lotId);
+    const events = rows.map(r => ({eventName:r.EVENT_NAME,dateTime:r.EVENT_TMSTP,qty:r.CHIP_QTY,step:r.STEP_SEQ,eqp:r.EQP_ID,line:r.CUR_LINE_ID,operator:r.EVENT_USER_ID,changedItem:r.CHG_ATTR_NAME || '',changedValues:r.RELATED_LOT_ID || r.CHG_ATTR_VALS || '',changedQty:r.EVENT_CHIP_QTY,comment:r.EVENT_COMMENT_VALS || r.EVENT_COMMENT || ''}));
+    const summary = summarizeLotEvents(events,`${lotId}.xls`,rows[0]?.PROD_ID || '');
+    summary.lotId = lotId;
+    summaries.push(summary);
+    for (const row of rows) if (row.EVENT_NAME === 'Merge' && row.PARENT_EVENT_OBJECT_ID && row.RELATED_LOT_ID && Number(row.CHIP_QTY) === 0) {
+      if (!/^[A-Z0-9_-]{1,60}$/.test(row.RELATED_LOT_ID)) throw Error('Invalid related LOT');
+      if (!seen.has(row.RELATED_LOT_ID)) queue.push(row.RELATED_LOT_ID);
+    }
+  }
+  return summaries;
+}

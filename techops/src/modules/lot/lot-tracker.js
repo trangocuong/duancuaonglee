@@ -1,3 +1,4 @@
+import { lookupMesLots } from './mes.js';
 import { read, write, utils } from 'xlsx/xlsx.mjs';
 import { LOT_DICTIONARY } from '../../i18n/lot.js';
 import { summarizeStepVisits, validateSteps, selectedSteps, stepReportWorkbook, renderStepReport, reportVisit, requiredPriorHistoryLots, renderRunLinkNotices, withoutCancelledEvents, followUpMatrix, isOutgoingSplit } from './lot-step-report.js';
@@ -261,6 +262,10 @@ export function summarizeSeeLotWorkbook(bytes, filename, partNumber = '') {
       operator: values[6], changedItem: values[7], changedValues: values[8], changedQty: values[9], comment: values[10],
     });
   }
+  return summarizeLotEvents(events, filename, partNumber);
+}
+
+export function summarizeLotEvents(events, filename, partNumber = '') {
   if (!events.length) throw Error('No See LOT events');
   const sourceLotId = fileLotId(filename);
   const includedEvents = withoutCancelledEvents(events);
@@ -621,6 +626,8 @@ export async function handleLotTracker(request, env, user, { lang, esc, render }
       let summaries, runSources = [];
       if (['apply', 'download', 'select'].includes(action)) {
         summaries = validateTrackerPayload(form.get('payload'));
+      } else if (action === 'mes') {
+        summaries = await lookupMesLots(String(form.get('lotIds') || ''), env);
       } else {
         const files = form.getAll('files').filter(file => file && typeof file.arrayBuffer === 'function' && file.name);
         if (!files.length || files.length > MAX_FILES) throw Error(`1-${MAX_FILES} files`);
@@ -660,7 +667,7 @@ export async function handleLotTracker(request, env, user, { lang, esc, render }
         warnings = runSources.filter(source => !usedRunIds.has(source.lotId)).map(source =>
           `${source.filename}: ${w.runUnlinked} [MERGE_LOT: ${source.mergeLotIds.join(', ') || '-'}]`);
       }
-      const stepMode = String(form.get('reportMode') || (action === 'preview' ? 'steps' : 'fixed')) === 'steps';
+      const stepMode = String(form.get('reportMode') || (['preview', 'mes'].includes(action) ? 'steps' : 'fixed')) === 'steps';
       const selection = stepMode ? selectedSteps(form, summaries) : null;
       if (action === 'download') {
         if (stepMode && !selection.selected.length) throw Error('Select at least one step');
@@ -684,6 +691,6 @@ export async function handleLotTracker(request, env, user, { lang, esc, render }
   const body = `<header class="daily-heading"><div><h2>${esc(w.title)} <span class="status-pill warn">${esc(w.pending)}</span></h2>
     ${saved ? `<p role="status" class="muted notice-pill is-ok">${saved}${esc(w.saved)}</p>` : ''}</div></header>
     <div class="card daily-part lot-upload"><div class="daily-part-head"><h3>${esc(w.upload)}</h3></div><p class="muted lot-guide">${esc(w.guide)}</p>${errorBlock}<form method="post" enctype="multipart/form-data" class="lot-upload-form"><input type="hidden" name="action" value="preview"><input type="file" name="files" accept=".csv,.xls,.xlsx" multiple required aria-label="${esc(w.upload)}"><button>${esc(w.preview)}</button></form></div>${report}
-    <details class="card daily-followup lot-pending"><summary>${esc(w.pending)}</summary><p>${esc(w.future)}</p><label>${esc(w.lotIds)}<textarea rows="6" placeholder="LOTID-001&#10;LOTID-002"></textarea></label><button type="button" disabled>${esc(w.connect)}</button></details>${notice ? '<script>document.getElementById("lot-tracker-error")?.focus();</script>' : ''}`;
+    <form method="post" class="card"><input type="hidden" name="action" value="mes"><label>${esc(w.lotIds)}<textarea name="lotIds" rows="6" required></textarea></label><button>${esc(w.connect)}</button></form>${notice ? '<script>document.getElementById("lot-tracker-error")?.focus();</script>' : ''}`;
   return render(body, status);
 }

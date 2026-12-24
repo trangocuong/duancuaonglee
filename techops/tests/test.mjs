@@ -679,7 +679,7 @@ async function main() {
   res = await worker.fetch(new Request("https://x/daily-reports?date=2026-09-01&part=Module", { headers: adminHeaders2 }), env, {});
   text = await res.text();
   check("empty report gives a writing path and excludes other teams' stale tasks",
-    text.includes("아직 등록된 보고가 없습니다") && text.includes('class="daily-primary" href="/daily-items"')
+    text.includes("아직 등록된 보고가 없습니다") && text.includes('class="daily-primary" type="button"')
       && !text.includes(`/daily-items/${dailyItem.id}\"`));
   res = await worker.fetch(new Request("https://x/daily-reports?date=2026-09-01&part=SSD", { headers: adminHeaders2 }), env, {});
   text = await res.text();
@@ -1003,9 +1003,9 @@ async function main() {
   res = await worker.fetch(new Request(`https://x/daily-items/${deleteItemId}/updates/${otherUpdateId}/delete`, { method: "POST", headers: adminHeaders2 }), env, {});
   check("update deletion is scoped to its parent item", exists("tech_daily_update", otherUpdateId));
   res = await worker.fetch(new Request(updateDeleteUrl, { method: "POST", headers: adminHeaders2 }), env, {});
-  check("admin deletes only selected update and its values", res.status === 302 && !exists("tech_daily_update", deleteUpdateId) && !db.prepare("SELECT id FROM tech_daily_update_value WHERE update_id=?").get(deleteUpdateId) && exists("tech_daily_update", keptUpdateId) && exists("tech_daily_item", deleteItemId));
+  check("admin deletes only selected update and its values", res.status === 302 && res.headers.get("location") === "/daily-reports" && !exists("tech_daily_update", deleteUpdateId) && !db.prepare("SELECT id FROM tech_daily_update_value WHERE update_id=?").get(deleteUpdateId) && exists("tech_daily_update", keptUpdateId) && exists("tech_daily_item", deleteItemId));
   res = await worker.fetch(new Request(itemDeleteUrl, { method: "POST", headers: adminHeaders2 }), env, {});
-  check("admin deletes item and all dependent history without touching other items", res.status === 302 && res.headers.get("location") === "/daily-items" && !exists("tech_daily_item", deleteItemId) && !exists("tech_daily_update", keptUpdateId) && !db.prepare("SELECT id FROM tech_daily_update_value WHERE update_id=?").get(keptUpdateId) && exists("tech_daily_update", otherUpdateId));
+  check("admin deletes item and all dependent history without touching other items", res.status === 302 && res.headers.get("location") === "/daily-reports" && !exists("tech_daily_item", deleteItemId) && !exists("tech_daily_update", keptUpdateId) && !db.prepare("SELECT id FROM tech_daily_update_value WHERE update_id=?").get(keptUpdateId) && exists("tech_daily_update", otherUpdateId));
   res = await worker.fetch(new Request(itemDeleteUrl, { method: "POST", headers: adminHeaders2 }), env, {});
   check("repeated deletion is harmless", res.status === 302 && exists("tech_daily_item", otherItemId));
 
@@ -1329,7 +1329,7 @@ async function main() {
   check('standalone LOT INFO screen is removed', res.status === 404);
   res = await worker.fetch(new Request('https://x/lot-info/template', { headers: viewerHeaders }), env, {});
   check('LOT INFO Excel template endpoint is removed', res.status === 404);
-  res = await worker.fetch(new Request('https://x/daily-items', { headers: viewerHeaders }), env, {});
+  res = await worker.fetch(new Request('https://x/daily-reports', { headers: viewerHeaders }), env, {});
   text = await res.text();
   check('daily work navigation no longer shows LOT INFO', res.status === 200 && !text.includes('href="/lot-info"'));
   db.prepare("INSERT INTO tech_lot_info(lot_id,data_json,source_filename,imported_by) VALUES('0000123',?,'internal',?),('LOT-B',?,'internal',?)")
@@ -1511,8 +1511,8 @@ async function main() {
   res = await worker.fetch(new Request('https://x/lot-tracker', { headers: viewerHeaders }), env, {});
   text = await res.text();
   check('LOT Tracker page exposes the future SWP LOTID flow and current multi-file upload', res.status === 200 && text.includes('name="files"'));
-  check('LOT Tracker shows the working file upload first and keeps the pending SWP lookup collapsed below',
-    text.includes('class="lot-upload-form"') && text.indexOf('name="files"') < text.indexOf('<details class="card daily-followup lot-pending">'));
+  check('LOT Tracker shows the working file upload first and offers MES list lookup below',
+    text.includes('class="lot-upload-form"') && text.indexOf('name="files"') < text.indexOf('name="lotIds"'));
 
   const lotForm = combinedForm();
   lotForm.set(`field_${standardFieldIds.LOTID}`, ' 0000123 \r\nLOT-B\n0000123');

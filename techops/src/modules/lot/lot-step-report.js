@@ -14,7 +14,7 @@ const FOLLOW_UP_WORDS = LOT_DICTIONARY.followUpWords;
 const WORDS = LOT_DICTIONARY.stepReportWords;
 
 export function timestamp(text) {
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(text);
   const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4}) (\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
   if (iso) return Date.UTC(+iso[1], +iso[2] - 1, +iso[3], +iso[4], +iso[5], +(iso[6] || 0));
   if (us) return Date.UTC(us[3].length === 2 ? 2000 + +us[3] : +us[3], +us[1] - 1, +us[2], +us[4], +us[5], +(us[6] || 0));
@@ -24,12 +24,17 @@ export function timestamp(text) {
 export function withoutCancelledEvents(events) {
   const ordered = events.map((event, index) => ({ event, index, time: timestamp(event.dateTime) }));
   ordered.sort((a, b) => a.time !== null && b.time !== null && a.time !== b.time ? a.time - b.time : b.index - a.index);
-  const excluded = new Set(), open = new Map();
+  const excluded = new Set(), open = new Map(), outputs = new Map();
   for (const item of ordered) {
     const eventName = String(item.event.eventName || '');
     const cancellation = /cancel/i.test(eventName) || /MULTI_OPERATOR_CANCEL/i.test(String(item.event.comment || ''));
     if (cancellation) {
       excluded.add(item.index);
+      if (/TrackOutCancel/i.test(eventName)) {
+        const output = outputs.get(item.event.step);
+        if (output) { excluded.add(output.index); if (output.input !== undefined) open.set(item.event.step, output.input); }
+        outputs.delete(item.event.step);
+      }
       if (/TrackInCancel/i.test(eventName)) {
         const input = open.get(item.event.step);
         if (input !== undefined) excluded.add(input);
@@ -38,7 +43,7 @@ export function withoutCancelledEvents(events) {
       continue;
     }
     if (eventName === 'TrackIn') open.set(item.event.step, item.index);
-    if (eventName === 'TrackOut') open.delete(item.event.step);
+    if (eventName === 'TrackOut') { outputs.set(item.event.step, { index: item.index, input: open.get(item.event.step) }); open.delete(item.event.step); }
   }
   return events.filter((_, index) => !excluded.has(index));
 }
@@ -269,14 +274,18 @@ export function reportVisit(summary, step) {
   if (step !== 'SMT') {
     const visits = summary.steps?.[step] || [];
     if (!visits.length) return null;
-    return { ...visits.at(-1), ...mergeFailureValues(...visits) };
+    return { ...visits.at(-1) };
   }
   const m010 = summary.steps?.M010?.at(-1) || null;
   const m015 = summary.steps?.M015?.at(-1) || null;
   if (!m010 && !m015) return null;
   const failures = mergeFailureValues(...(summary.steps?.M010 || []), ...(summary.steps?.M015 || []));
-  const input = m010?.in || '';
-  const out = m015?.out || '';
+  // M033 receives individual SMT boards. Use the completed assembly quantity.
+  const assembled = Math.max(0, ...(summary.relations || [])
+    .filter(relation => relation.eventName === 'Merge' && relation.step === 'M033' && Number(relation.qty) > 0)
+    .map(relation => Number(relation.qty) || 0));
+  const input = assembled ? String(assembled + Number(failures.failQty || 0)) : (m010?.in || '');
+  const out = assembled ? String(assembled) : (m015?.out || '');
   return {
     eqp: [m010?.eqp, m015?.eqp].filter(Boolean).filter((value, index, values) => values.indexOf(value) === index).join(' → '),
     inAt: m010?.inAt || '', in: input, outAt: m015?.outAt || '', out,

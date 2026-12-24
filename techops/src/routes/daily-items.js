@@ -29,13 +29,14 @@ import {
 import { STALE_THRESHOLD_DAYS } from "./daily-reports.js";
 
 export async function pageDailyItems(request, env, user) {
+  if (user.role !== "admin") return redirect("/daily-reports");
   const lang = getLang(request, user);
   const L = t(lang);
   const U = L.dailyUi;
   const url = new URL(request.url);
 
   const requestedPart = url.searchParams.get("part") || "all";
-  const selectedPart = ["SSD", "Module"].includes(requestedPart) ? requestedPart : "all";
+  const selectedPart = ["SSD", "Module"].includes(requestedPart) ? requestedPart : (!url.searchParams.has("part") && ["SSD","Module"].includes(user.part) ? user.part : "all");
   const activeOnly = url.searchParams.get("active") !== "0";
 
   let sql = `SELECT i.*, ${ownerSql} AS current_owner,
@@ -203,7 +204,7 @@ export async function pageDailyItemDetail(request, env, user, id) {
   const lang = getLang(request, user);
   const L = t(lang);
   const item = await env.DB.prepare(`SELECT i.*, ${ownerSql} AS current_owner FROM tech_daily_item i WHERE i.id = ?`).bind(id).first();
-  if (!item) return html(layout({ title: L.notFoundTitle, user, lang, body: `<div class="card">${escapeHtml(L.itemNotFound)}</div>` }), 404);
+  if (!item) return redirect("/daily-reports");
 
   const { fields, optionValueById } = await loadDailyFields(env, true);
 
@@ -277,7 +278,7 @@ export async function pageDailyItemDetail(request, env, user, id) {
 
   return html(layout({
     title: `${item.part} · ${itemTitle}`, user, lang, activeNav: "daily", mainClass: "daily-work-page", body: `
-    <p class="daily-back"><a href="/daily-reports">← ${escapeHtml(L.backToList)}</a></p>
+    <p class="daily-back"><a href="/daily-reports">← ${escapeHtml(L.tabDailyReport)}</a></p>
     <div class="card daily-item-head${item.closed_at ? " is-closed" : ""}">
       <div class="daily-item-title">
         <h2>${escapeHtml(item.part)} · ${escapeHtml(itemTitle)}</h2>
@@ -319,7 +320,7 @@ export async function handleDailyItemAddUpdate(request, env, user, id, editId=nu
   const lang = getLang(request, user);
   const L = t(lang);
   const item = await env.DB.prepare(`SELECT * FROM tech_daily_item WHERE id = ?`).bind(id).first();
-  if (!item) return redirect("/daily-items");
+  if (!item) return redirect("/daily-reports");
 
   const existing = editId ? await env.DB.prepare("SELECT * FROM tech_daily_update WHERE item_id=? AND id=?").bind(id,editId).first() : null;
   if (editId ? !existing || !(existing.author_id===user.id || user.role==="admin" || (user.is_lead && user.part===item.part)) : !manages(user,item))
@@ -454,12 +455,12 @@ export async function handleDailyItemDelete(request, env, user, id, updateId = n
   const lang = getLang(request, user);
   if (user.role !== "admin") return forbiddenResponse(user, lang, t(lang));
   await archive(env.DB,user,id,updateId);
-  return redirect(updateId ? `/daily-items/${id}` : "/daily-items");
+  return redirect("/daily-reports");
 }
 
 export async function handleDailyItemClose(request, env, user, id, action) {
   const item = await env.DB.prepare("SELECT * FROM tech_daily_item WHERE id=?").bind(id).first();
-  if (!item) return redirect("/daily-items");
+  if (!item) return redirect("/daily-reports");
   const lang = getLang(request,user);
   if (!manages(user,item)) return forbiddenResponse(user,lang,t(lang));
   const sql = action === "reopen"

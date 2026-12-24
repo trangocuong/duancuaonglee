@@ -1,3 +1,30 @@
+# Bàn giao TechOps
+
+TechOps chạy offline trên SQLite với Node.js 22 trở lên. Mã nguồn chính nằm trong `techops/`.
+
+## Vận hành
+
+- Chạy nền bằng `chay-ngam-lan.vbs`.
+- Dừng bằng `tat-server.bat` trong cùng thư mục.
+- Bộ chạy theo dõi mã JavaScript và SQL, khởi động lại khi server thoát.
+- Sao lưu DB trước khi nâng cấp. Bản phát hành và DB vận hành được quản lý riêng.
+
+## Đánh giá
+
+- Danh sách đánh giá là nơi nhập thủ công, Excel và báo cáo nhiều LOT.
+- Trang sản phẩm mới tổng hợp phiếu theo No. và phân loại.
+- Cài đặt đánh giá quản lý danh mục cho biểu mẫu.
+- Khi mở chi tiết, MES kiểm tra dữ liệu của LOT hoặc cả báo cáo. Có nút làm mới và chu kỳ một giờ khi màn hình mở.
+- MES cần endpoint IT qua biến môi trường MES_URL. Kết nối thực tế cần được xác nhận trên máy vận hành.
+
+## Phát triển và kiểm tra
+
+Trong thư mục techops chạy `node evaluation/build.mjs` sau khi sửa Q-EVAL, sau đó `npm run verify`. Kiểm tra dùng SQLite tạm và dữ liệu giả lập. Người vận hành tự kiểm tra giao diện.
+
+Đóng gói bằng `node scripts/package-offline.mjs`. ZIP tạo tại `outputs/TechOps-LAN.zip`. Tài khoản và DB phát hành được chuẩn bị riêng trên máy triển khai.
+
+Xem thêm `techops/docs/MES_SYNC_AUDIT.md` để biết giới hạn hiện tại.
+
 # 📘 HƯỚNG DẪN BÀN GIAO & PHÁT TRIỂN TIẾP — DỰ ÁN TECHOPS WORK MANAGER
 
 > **Dành cho:** Kỹ sư tiếp nhận dự án để mang về nhà hoặc máy khác tiếp tục phát triển.  

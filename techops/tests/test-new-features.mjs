@@ -89,7 +89,9 @@ export async function testNewFeatures({ check, env, db, adminHeaders, viewerHead
   if (viewerHeaders) {
     const resViewer = await worker.fetch(new Request("https://x/daily-reports", { headers: viewerHeaders }), env, {});
     const htmlViewer = await resViewer.text();
-    check("non-admin does not see /daily-items in subtabs", !htmlViewer.includes('href="/daily-items" class='));
+    check("non-admin has no link to admin entry list", !htmlViewer.includes('href="/daily-items"'));
+    const directList = await worker.fetch(new Request("https://x/daily-items", {headers:viewerHeaders}),env,{});
+    check("member direct list navigation returns to reports", directList.headers.get("location")==="/daily-reports");
     check("non-admin does not see /daily-fields in subtabs", !htmlViewer.includes('href="/daily-fields"'));
     check("daily-reports includes #create-item-dialog modal", htmlViewer.includes('id="create-item-dialog"'));
     check("daily-reports includes cascading select script", htmlViewer.includes('data-depends-on'));

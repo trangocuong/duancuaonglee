@@ -1,3 +1,4 @@
+import * as catalog from './app/api/catalog/route';
 import { setEvaluationAccess } from '../src/modules/evaluation-access.js';
 import { bindContext,getContext } from './db';
 import { authError,getAppUser,requireRole } from './app/lib/authz';
@@ -7,7 +8,7 @@ import * as timeline from './app/api/timeline/route';
 import * as manual from './app/api/manual/route';
 import * as imports from './app/api/import/route';
 import * as massReports from './app/api/mass-reports/route';
-const handlers:Record<string,Record<string,Function>> = {evaluations,history,timeline,manual,import:imports,'mass-reports':massReports};
+const handlers:Record<string,Record<string,Function>> = {catalog,evaluations,history,timeline,manual,import:imports,'mass-reports':massReports};
 async function users(request:Request) {
   await requireRole(request,'admin');
   const {env,user:actor} = getContext(request);

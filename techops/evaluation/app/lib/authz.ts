@@ -5,7 +5,7 @@ export class AuthError extends Error { constructor(message: string, public statu
 export async function getAppUser(request: Request) {
   const {env,user:siteUser} = getContext(request);
   const permission = siteUser.role === 'admin' ? null : await env.DB.prepare('SELECT role,status FROM tech_eval_permissions WHERE user_id = ?').bind(siteUser.id).first();
-  const user = {id:siteUser.id, username:siteUser.username, email:siteUser.username, displayName:siteUser.display_name,
+  const user = {id:siteUser.id, username:siteUser.username, email:siteUser.username, displayName:siteUser.display_name, department:(siteUser as any).part || "",
     role:siteUser.role === 'admin' ? 'admin' : permission?.role || 'viewer', status:permission?.status || 'approved'};
   return {identity:{email:siteUser.username,fullName:siteUser.display_name},user};
 }

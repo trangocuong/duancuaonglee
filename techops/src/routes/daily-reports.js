@@ -42,7 +42,7 @@ export async function pageDailyReports(request, env, user) {
       ? yesterday
       : (dates[0] || "");
   const requestedPart = url.searchParams.get("part") || "all";
-  const selectedPart = ["SSD", "Module"].includes(requestedPart) ? requestedPart : "all";
+  const selectedPart = ["SSD", "Module"].includes(requestedPart) ? requestedPart : (!url.searchParams.has("part") && ["SSD","Module"].includes(user.part) ? user.part : "all");
   const loadLiveUpdatesForDate = async (date) => {
     if (!date) return [];
     const sql = selectedPart === "all"
@@ -464,7 +464,7 @@ export async function pageDailyReports(request, env, user) {
     ${dailyWorkSubtabs(L, "report", user)}
     <header class="daily-heading">
       <div><h2>${escapeHtml(L.dailyReportsHeading)}</h2><p class="muted no-print">${escapeHtml(U.intro)}</p></div>
-      <a class="daily-primary no-print" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">+ ${escapeHtml(U.write)}</a>
+      <button class="daily-primary no-print" type="button" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">+ ${escapeHtml(U.write)}</button>
     </header>
     <div class="daily-stats no-print">${[[L.activeWork+" · "+todayStr,scopedOpenItems.length],[L.lateWork+" · "+todayStr,staleItems.length],[L.needsWork+" · "+(selectedDate||"—"),unreportedItems.length],[L.issuesCount+" · "+(selectedDate||"—"),actions.length]].map(([key,n])=>`<div class="card">${escapeHtml(key)}<strong>${n}</strong></div>`).join("")}</div>
     <div class="card daily-toolbar no-print">
@@ -489,7 +489,7 @@ export async function pageDailyReports(request, env, user) {
       <p class="muted">${escapeHtml(selectedDate || "")} · ${totalCount} ${escapeHtml(U.count)} ${actions.length ? ` · <a class="no-print" href="#daily-attention">${escapeHtml(L.actionRequired)} (${actions.length})</a>` : ""}</p>
       <button type="button" class="secondary no-print" onclick="window.print()">${escapeHtml(L.printBtn)}</button>
     </div>
-    ${sections || `<div class="card daily-empty"><h3>${escapeHtml(U.empty)}</h3><p class="muted">${escapeHtml(U.emptyHelp)}</p><a class="daily-primary" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">${escapeHtml(U.write)}</a></div>`}
+    ${sections || `<div class="card daily-empty"><h3>${escapeHtml(U.empty)}</h3><p class="muted">${escapeHtml(U.emptyHelp)}</p><button class="daily-primary" type="button" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">${escapeHtml(U.write)}</button></div>`}
     <details id="daily-attention" class="card daily-followup no-print" ${actions.length ? "open" : ""}>
       <summary>${escapeHtml(L.actionRequired)} (${actions.length})</summary>
       ${actions.length ? `<div style="overflow-x:auto;"><table>

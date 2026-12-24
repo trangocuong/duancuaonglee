@@ -37,6 +37,37 @@ for (const lang of LANGS) {
 db.exec("UPDATE techops_users SET preferred_lang='vi'");
 assert.match(await (await request("/daily-fields")).text(), /lang="vi"/);
 assert.match(await (await request("/daily-fields","en")).text(), /lang="en"/);
+// Exercise the generated form guard using plain event fixtures, without a browser.
+const detailHtml=await (await request("/daily-items/"+item,"vi")).text();
+assert.ok(detailHtml.includes('class="daily-back"><a href="/daily-reports"'));
+assert.match(detailHtml,/<div class="shell">\s*<button [^>]*id="nav-toggle"/);
+assert.match(detailHtml,/#nav-toggle \{\s*position:fixed; top:14px; left:12px; right:auto/);
+const guard=[...detailHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(m=>m[1].includes("const changedForms"))[1];
+const fieldInput={name:"field_1",type:"text",value:""};
+function fixture(path,elements=[]) {
+  return {elements,action:"http://localhost"+path,method:"post",dataset:{},append(){},closest(){return null;},
+    addEventListener(type,fn){this[type]=fn;}};
+}
+const progress=fixture("/daily-items/1/updates",[fieldInput]),remove=fixture("/daily-items/1/delete");
+const win=fixture("/");
+const doc={forms:[progress,remove],querySelector(){return null;},createElement(){return {};}};
+new Function("window","document","sessionStorage",guard)(win,doc,new Map());
+function warns(){let blocked=false;win.beforeunload({preventDefault(){blocked=true;}});return blocked;}
+assert.equal(warns(),false);
+progress.input({target:fieldInput,isTrusted:false});
+assert.equal(warns(),false);
+fieldInput.value="hello";
+progress.input({target:fieldInput,isTrusted:true});
+assert.equal(warns(),true);
+fieldInput.value="";
+progress.input({target:fieldInput,isTrusted:true});
+assert.equal(warns(),false);
+fieldInput.value="next";
+progress.input({target:fieldInput,isTrusted:true});
+remove.submit({defaultPrevented:true});
+assert.equal(warns(),true);
+remove.submit({defaultPrevented:false});
+assert.equal(warns(),false);
 const post = (path, data) => request(path, "vi", new URLSearchParams(data));
 const update = `/daily-items/${item}/updates`;
 assert.equal((await post(update, {})).status, 400);

@@ -527,6 +527,18 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
   .daily-count::after { content:")"; }
 }
 @media print { .daily-technical > .report-table-wrap, .report-table details > pre { display:block !important; } .daily-technical::details-content, .report-table details::details-content { content-visibility:visible; display:block; } }
+  #nav-toggle {
+    position:fixed; top:14px; left:12px; right:auto; z-index:21;
+    width:36px; height:36px; padding:0; font-size:19px;
+  }
+  #nav-toggle ~ .sidebar .sidebar-top { padding-left:60px; padding-right:10px }
+  #nav-toggle ~ .sidebar .brand-mark { display:none }
+  @media (max-width:680px) {
+    #nav-toggle { position:absolute; top:10px; left:10px }
+    #nav-toggle ~ .sidebar .sidebar-top { min-height:56px }
+    .nav-hidden .page-tools { margin-left:48px; min-height:36px }
+    .nav-hidden .user-menu-btn { max-width:calc(100vw - 90px); overflow:hidden }
+  }
   .shell.nav-hidden { --sidebar-w:0px }
   .shell.nav-hidden .sidebar { display:none }
   .account-menu summary { cursor:pointer; color:var(--accent); padding:6px }
@@ -541,22 +553,8 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
 </style>
 </head><body>
 <div class="shell">
-  <aside class="sidebar">
-    <div class="sidebar-top"><span class="brand-mark">${icon('<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>', 22)}</span><h1>${escapeHtml(L.appTitle)}</h1></div>
-    ${user ? `<nav class="sidebar-nav">
-      ${navItem("/daily-reports", "daily", L.navDailyReports, '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>')}
-      ${navItem("/tasks", "tasks", L.navTasks, '<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')}
-      ${taskSubNav}
-      ${navItem("/full-analysis-reports", "full-analysis", L.navFullAnalysis, '<path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V7"/>')}
-      ${navItem("/master", "master-data", L.navMasterData, '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>')}
-      ${navItem("/ops","ops",L.ops+(user.pending_count ? " ("+user.pending_count+")" : ""),'<path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/>')}
-      ${user.role === "admin" ? navItem("/admin/users", "users", L.navUserApprovals, '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>') : ""}
-    </nav>` : `<div style="flex:1;"></div>`}
-    <div class="site-version"><a href="/api/version" title="${escapeHtml(versionLabels[0])}">${escapeHtml(versionLabels[0])} · v${escapeHtml(appPackage.version)}<br><span id="deployment-id">${escapeHtml(versionLabels[1])}</span></a></div>
-  </aside>
-  <main class="${escapeHtml(mainClass)}"><div class="page-tools no-print"><span class="lang-switcher" style="display:none;">${langSwitcher(lang)}</span>
-      ${user ? `
-      <button type="button" class="small" id="nav-toggle" aria-label="${escapeHtml(L.toggleNav)}" title="${escapeHtml(L.toggleNav)}" aria-expanded="true">☰</button>
+  ${user ? `
+      <button type="button" class="small no-print" id="nav-toggle" aria-controls="main-sidebar" aria-label="${escapeHtml(L.toggleNav)}" title="${escapeHtml(L.toggleNav)}" aria-expanded="true">☰</button>
       <script>
       (function(){
         const button = document.getElementById("nav-toggle");
@@ -573,6 +571,22 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
         });
       })();
       </script>
+  ` : ""}
+  <aside class="sidebar" id="main-sidebar">
+    <div class="sidebar-top"><span class="brand-mark">${icon('<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>', 22)}</span><h1>${escapeHtml(L.appTitle)}</h1></div>
+    ${user ? `<nav class="sidebar-nav">
+      ${navItem("/daily-reports", "daily", L.navDailyReports, '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>')}
+      ${navItem("/tasks", "tasks", L.navTasks, '<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')}
+      ${taskSubNav}
+      ${navItem("/full-analysis-reports", "full-analysis", L.navFullAnalysis, '<path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V7"/>')}
+      ${navItem("/master", "master-data", L.navMasterData, '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>')}
+      ${navItem("/ops","ops",L.ops+(user.pending_count ? " ("+user.pending_count+")" : ""),'<path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/>')}
+      ${user.role === "admin" ? navItem("/admin/users", "users", L.navUserApprovals, '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>') : ""}
+    </nav>` : `<div style="flex:1;"></div>`}
+    <div class="site-version"><a href="/api/version" title="${escapeHtml(versionLabels[0])}">${escapeHtml(versionLabels[0])} · v${escapeHtml(appPackage.version)}<br><span id="deployment-id">${escapeHtml(versionLabels[1])}</span></a></div>
+  </aside>
+  <main class="${escapeHtml(mainClass)}"><div class="page-tools no-print"><span class="lang-switcher" style="display:none;">${langSwitcher(lang)}</span>
+      ${user ? `
       <div class="user-menu-container">
         <button type="button" class="user-menu-btn" onclick="toggleUserDropdown(event)">
           <span class="user-menu-avatar">${escapeHtml((user.display_name || "U").charAt(0).toUpperCase())}</span>
@@ -728,7 +742,7 @@ ${user ? `<script>
     listen();
   }
   const prefix="techops."+${Number(user.id)}+".";
-  let dirty=false;
+  const changedForms=new Set();
   const forms=Array.from(document.forms);
   const filter=document.querySelector("form.daily-filter[action='/daily-reports']");
   try {
@@ -760,6 +774,26 @@ ${user ? `<script>
     });
     const report=path==="/daily-items/new" || /^\\/daily-items\\/\\d+\\/updates(\\/\\d+\\/edit)?$/.test(path);
     const key=prefix+path;
+    if(report || path.startsWith("/daily-fields")){
+      const fields=Array.from(form.elements).filter(el=>el.name && !el.readOnly &&
+        !["hidden","button","submit","reset"].includes(el.type));
+      const snapshot=()=>JSON.stringify(fields.map(el=>
+        el.type==="checkbox" || el.type==="radio" ? el.checked : el.value));
+      const initial=snapshot();
+      function track(event){
+        if(!event.isTrusted || !fields.includes(event.target)) return;
+        if(snapshot()===initial) changedForms.delete(form);
+        else changedForms.add(form);
+        if(!report) return;
+        try {
+          if(!changedForms.has(form)) sessionStorage.removeItem(key);
+          else sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(el=>[el.name,el.value]))));
+        } catch {}
+      }
+      form.addEventListener("input",track);
+      form.addEventListener("change",track);
+      form.addEventListener("reset",()=>changedForms.delete(form));
+    }
     if(report) {
       const token=document.createElement("input");
       token.type="hidden"; token.name="submission";
@@ -775,7 +809,6 @@ ${user ? `<script>
           for(const el of controls) if(Object.hasOwn(data,el.name)){
             el.value=data[el.name]; el.dispatchEvent(new Event("change",{bubbles:true}));
           }
-          dirty=true;
         } catch {}
       };
       const dialog=form.closest("dialog");
@@ -785,22 +818,18 @@ ${user ? `<script>
         });
         observer.observe(dialog,{attributes:true,attributeFilter:["open"]});
       } else restore();
-      form.addEventListener("input",function(){
-        dirty=true;
-        try { sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(controls.map(el=>[el.name,el.value])))); } catch {}
-      });
     }
-    if(path.startsWith("/daily-fields")) form.addEventListener("input",()=>{dirty=true;});
     form.addEventListener("submit",function(event){
       if(event.defaultPrevented) return;
       if(form.dataset.sending){event.preventDefault();return;}
       form.dataset.sending="1";
       if(report) try {sessionStorage.setItem(prefix+"pending",key);} catch {}
-      dirty=false;
+      changedForms.delete(form);
+      if(path.endsWith("/delete")) changedForms.clear();
     });
   });
   window.addEventListener("pageshow",()=>forms.forEach(form=>delete form.dataset.sending));
-  window.addEventListener("beforeunload",function(event){if(dirty){event.preventDefault();event.returnValue="";}});
+  window.addEventListener("beforeunload",function(event){if(changedForms.size){event.preventDefault();event.returnValue="";}});
 })();
 </script>` : ""}
 </body></html>`;
