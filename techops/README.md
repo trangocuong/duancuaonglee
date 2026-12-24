@@ -1,41 +1,25 @@
-# 제품기술 업무관리 (workmanager)
+# TechOps LAN
 
-SSD/Module의 일일보고·평가업무·기준정보·LOT 분석을 관리하는 Cloudflare Worker다. 서버와 HTML은 `worker.js`, LOT 로직은 별도 모듈에 있다.
+## Chạy hoàn toàn trong mạng nội bộ
 
-- 운영: https://workmanager.ktsp.workers.dev
-- 저장소: https://github.com/SBRGOM/techops (비공개)
-- 현재 버전·검증·미완료 사항: [개발 현황](DEVELOPMENT-STATUS.md)
-- 개발 위치·업무 규칙: [AGENTS.md](AGENTS.md)
-- 설치·브랜치·배포: [CONTRIBUTING.md](CONTRIBUTING.md)
+Máy chủ cần Node.js 24 LTS hoặc bản 22 từ 22.13. Bản ZIP đã kèm thư viện Excel và các tệp giao diện. Giải nén vào một thư mục có quyền ghi, mở `start-lan.bat` hoặc chạy `node server.mjs`. Không cần npm install, dịch vụ đám mây, API key hay kết nối Internet.
 
-## 제품
+1. Khi cài mới, tạo quản trị viên trên chính máy chủ tại http://127.0.0.1:8788/setup. Sau khi tạo, trang thiết lập khóa lại. Máy trạm truy cập địa chỉ LAN mà server in ra.
+2. Khi nâng cấp, dừng server cũ, sao lưu bằng `node scripts/backup-db.mjs` tại thư mục cũ. Giữ nguyên bộ tệp SQLite và trỏ biến môi trường `DB_PATH` tới đường dẫn tuyệt đối của DB cũ trước khi chạy bản mới. Kiểm tra đường dẫn in ra. Nếu DB đã có người dùng mà lại thấy trang tạo admin, dừng ngay và kiểm tra đường dẫn. Không chạy hai máy chủ chung một DB.
+3. Đổi mật khẩu admin cũ nếu còn dùng mật khẩu mặc định. Quyền của trưởng bộ phận nằm trong menu tài khoản. Vào `/ops` để duyệt yêu cầu, xem nhật ký, phiên và thùng rác.
+4. Giữ máy chủ trong mạng riêng đáng tin cậy. Không chuyển tiếp cổng ra Internet. Máy chủ dùng HTTP. Chỉ cho phép các mạng cần dùng qua tường lửa. Đặt máy và bản sao lưu dưới quyền quản trị.
+5. Để chạy kiểm tra bằng dữ liệu tạm, dùng `node tests/lan.mjs` và `node tests/backups.mjs`. Không đặt biến PREVIEW_DB khi chạy bộ kiểm tra.
 
-| 제품 | 실행 방식 | 안내 |
-|---|---|---|
-| 업무관리 웹 | Cloudflare Workers + D1 + Workers AI | 루트 소스와 package.json |
-| LOT Tracker HTML | 단일 HTML: LOT 보고서·계보 추적 | [개발 안내](lot-tracker/README.md) |
+## Dữ liệu
 
-LOT Tracker는 `lot-tracker/release.json` 한 곳에서 버전을 관리한다. 과거 Windows와 Offline HTML 소스는 비교 자료로만 보존한다.
+SQLite mặc định nằm trong `techops_local.db` cạnh server.mjs. Bản sao hằng ngày UTC nằm trong `backups/<tên DB>.daily` cạnh DB và giữ tối đa 30 bản. Lưu thêm bản sao trên ổ khác. Khôi phục khi máy chủ đã dừng bằng `node scripts/restore-db.mjs "backup.db" "new.db"`. Chỉ định file mới chưa tồn tại rồi đặt DB_PATH tới file đã khôi phục. Phiên đăng nhập và liên kết xác minh cũ bị thu hồi.
 
-## 주요 기능
+Thùng rác giữ 30 ngày. Nhật ký nghiệp vụ lưu riêng, có thể chứa dữ liệu đã đưa vào thùng rác. Giao diện có tiếng Hàn, Việt và Anh. Dữ liệu tự do dùng bản dịch lưu sẵn hoặc giữ nguyên văn. Quên mật khẩu thì liên hệ admin. Không gửi thư hoặc gọi dịch vụ dịch bên ngoài.
 
-- 회사 계정 가입·로그인, 관리자 승인·권한·차단·일반 계정 관리. 계정 삭제 시 업무 이력과 담당자명은 보존한다.
-- `/daily-reports` 조회, `/daily-items` 입력, `/daily-fields` 관리자 설정. SSD/Module 5단계 분류, 동적 필드와 설정 CSV, 계정 이름으로 고정된 보고 담당자.
-- 한국어·영어·베트남어 UI와 번역 캐시. LOTID·파트넘버·랏넘버·숫자는 원문 보존.
-- `/tasks` 평가업무, `/master` 기준정보, `/lot-tracker` 파일 분석·Excel 보고서. LOT INFO 전용 화면은 없지만 내부 LOT 조회·저장 기능은 유지한다.
-- 전수분석은 메뉴와 구현 범위를 구분한다. 출장자 관리 기존 자료는 미확인이다.
+## 한국어
 
-## 로컬 실행
+Node.js 24 환경에서 `start-lan.bat` 또는 `node server.mjs`를 실행합니다. 최초 관리자 등록은 서버 PC에서만 http://127.0.0.1:8788/setup 을 통해 진행합니다. 기존 DB는 백업 후 DB_PATH로 지정합니다. 인터넷 없이 사내망에서 사용하며 외부에 포트를 공개하지 마세요.
 
-Node.js 22 이상과 package.json의 pnpm 버전을 사용한다. 단일 LOT Tracker HTML 빌드는 `node lot-tracker/build.mjs`이며, Windows 네이티브 빌드는 종료했다.
+## English
 
-```sh
-corepack pnpm install --frozen-lockfile
-corepack pnpm check
-corepack pnpm test
-corepack pnpm preview
-```
-
-미리보기: http://127.0.0.1:8788/daily-reports — 메모리 DB이며 운영 자료를 사용하지 않는다.
-
-main push는 Cloudflare 운영 자동배포를 시작한다. 운영 상태는 `/api/version`으로 확인한다. 데이터 초기화·과거 migration 일괄 실행은 일반 개발 절차가 아니다. 실제 업무 자료·인증 정보·검증 ZIP은 커밋하지 않는다.
+Run `node server.mjs` with Node.js 24. Register the first administrator on the host at http://127.0.0.1:8788/setup. Back up existing installations and point DB_PATH to the existing database before starting. Use only on a trusted LAN.

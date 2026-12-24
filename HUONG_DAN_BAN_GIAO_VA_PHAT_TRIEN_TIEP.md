@@ -3,50 +3,15 @@
 > **Dành cho:** Kỹ sư tiếp nhận dự án để mang về nhà hoặc máy khác tiếp tục phát triển.  
 > **Repository:** `https://github.com/trangocuong/duancuaonglee.git`  
 > **Phiên bản:** Web 1.7.7 / LOT Tracker 1.2.9  
-> **Trạng thái:** Dự án đã được chuẩn hóa 100% theo mô hình Clean Architecture: xóa toàn bộ file trùng lặp ngoài root, gom toàn bộ test vào `tests/`, mã nguồn vào `src/`, 100% test suites PASS!
+> Vận hành trong LAN dùng SQLite. Xem [hướng dẫn chạy offline](techops/README.md) và [báo cáo audit](techops/docs/AUDIT_TAI_KHOAN_UI_UX.md).
 
----
+## 1. Cài đặt
 
-## 1. 🚀 HƯỚNG DẪN CÀI ĐẶT & CHẠY DỰ ÁN TRÊN MÁY MỚI
+Giải nén TechOps-LAN.zip trên máy có Node.js 24 và chạy `node server.mjs`. Máy chạy ứng dụng không cần cài gói mạng. Bản cho lập trình viên dùng thư mục techops với đầy đủ thư viện phát triển cục bộ. Đóng gói bằng `node scripts/package-offline.mjs`.
 
-Khi bạn clone dự án về máy ở nhà, chỉ cần thực hiện 4 bước sau:
+## 2. Tài khoản
 
-### Bước 1: Clone mã nguồn
-```bash
-git clone https://github.com/trangocuong/duancuaonglee.git
-cd duancuaonglee/techops
-```
-
-### Bước 2: Chuẩn bị môi trường
-- **Node.js:** Yêu cầu Node.js **>= 22.0.0** (khuyến nghị **v24.x** vì dự án dùng module chuẩn `node:sqlite`).
-- **Pnpm:** Cài đặt pnpm toàn cục nếu chưa có:
-  ```bash
-  npm install -g pnpm
-  ```
-
-### Bước 3: Cài đặt thư viện dependencies
-```bash
-cd techops
-pnpm install
-```
-
-### Bước 4: Khởi động Server Local (Không cần Cloudflare / Không cần Internet)
-```bash
-node preview.mjs
-```
-- Mở trình duyệt truy cập: **`http://127.0.0.1:8788/daily-reports`**
-- **Cơ chế CSDL SQLite tự động:** Khi chạy lần đầu trên máy mới, `preview.mjs` sẽ **tự động khởi tạo file CSDL `techops_local.db`**, nạp schema + dữ liệu mẫu `demo-seed.sql` + tạo sẵn tài khoản Admin.
-
----
-
-## 2. 🔑 TÀI KHOẢN ĐĂNG NHẬP & PHÂN QUYỀN
-
-| Vai trò | Email / Username | Mật khẩu | Chức năng |
-|---|---|---|---|
-| **Quản trị viên (Admin)** | `admin@hanyangdgtvina.com` | `AdminPassword123!` | Toàn quyền: Duyệt user mới (`/admin/users`), cấu hình cột (`/daily-fields`), thiết lập Master Data (`/master/setup`) |
-| **Thành viên thử nghiệm** | `preview@local` | (Tự động đăng nhập qua session) | Kiểm tra nhanh không cần gõ mật khẩu |
-
----
+Tạo admin trên máy chủ tại http://127.0.0.1:8788/setup nếu DB mới. Khi nâng cấp, sao lưu và đặt DB_PATH trỏ tới DB cũ. Không chia sẻ mật khẩu trong tài liệu.
 
 ## 3. 🧪 KIỂM THỬ HỆ THỐNG (TEST SUITE)
 
@@ -76,13 +41,12 @@ Thư mục gốc `techops/` giờ đây hoàn toàn sạch sẽ, không còn fil
 ```
 techops/
 ├── worker.js                          ← Entry point Router siêu gọn (269 dòng, điều hướng HTTP)
-├── preview.mjs                        ← Dev server local dùng SQLite đĩa cứng
+├── preview.mjs                        ← Dev server dùng SQLite trong bộ nhớ theo mặc định
 ├── schema.sql                         ← Schema CSDL Auth & Báo cáo ngày
 ├── demo-seed.sql                      ← Dữ liệu mẫu ban đầu
 ├── lot-info-migration.sql             ← Script CSDL lịch sử (giữ lại theo yêu cầu test)
 ├── status-code-migration.sql          ← Script CSDL lịch sử (giữ lại theo yêu cầu test)
 ├── package.json                       ← Scripts npm chuẩn ("test": "node tests/test.mjs")
-├── wrangler.toml                      ← Cấu hình Cloudflare Worker
 │
 ├── tests/                             ← [QUY HOẠCH MỚI] GOM TOÀN BỘ FILE TEST
 │   ├── test.mjs                       ← 371 test case hệ thống web

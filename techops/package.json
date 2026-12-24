@@ -8,23 +8,21 @@
     "build:evaluation": "node evaluation/build.mjs",
     "test:evaluation": "node evaluation/test.mjs",
     "check": "node --check worker.js",
-    "test": "node tests/test.mjs",
+    "test": "node tests/test.mjs && node tests/local-i18n.mjs && node tests/backups.mjs",
     "start:lan": "node server.mjs",
+    "db:restore": "node scripts/restore-db.mjs",
     "db:backup": "node scripts/backup-db.mjs",
     "preview": "node preview.mjs",
-    "dev": "wrangler dev",
-    "db:init": "wrangler d1 execute techops-db --local --file=database/schema.sql",
-    "deploy": "wrangler deploy",
-    "wrangler": "wrangler",
-    "verify": "pnpm check && pnpm test && wrangler deploy --dry-run --outdir .wrangler/dry-run"
+    "dev": "node preview.mjs",
+    "verify": "node --check server.mjs && node --check worker.js && node tests/test.mjs && node tests/local-i18n.mjs && node tests/backups.mjs && node evaluation/test.mjs && node tests/lan.mjs && node lot-tracker/test/build.mjs && node lot-tracker/report/engine/test-runid-port.mjs && node lot-tracker/trace/test/test-regression.cjs && node lot-tracker/trace/test/test-property.cjs",
+    "pack:offline": "node scripts/package-offline.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   },
   "packageManager": "pnpm@11.19.0",
   "devDependencies": {
-    "esbuild": "0.25.12",
-    "wrangler": "4.128.0"
+    "esbuild": "0.25.12"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",

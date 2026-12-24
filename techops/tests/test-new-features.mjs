@@ -153,10 +153,10 @@ export async function testNewFeatures({ check, env, db, adminHeaders, viewerHead
     const deptOptions = deptField ? db.prepare("SELECT value FROM tech_daily_field_option WHERE field_id = ?").all(deptField.id) : [];
     check("Department has SSD and Module options", deptOptions.some(o => o.value === "SSD") && deptOptions.some(o => o.value === "Module"));
 
-    const productField = db.prepare("SELECT * FROM tech_daily_field WHERE label IN ('제품', 'Product')").get();
-    if (productField && deptField) {
-      check("Product field depends on Department field", productField.depends_on_field_id === deptField.id);
-    }
+    db.exec("SAVEPOINT inheritance_fixture");
+    const productField = db.prepare("SELECT * FROM tech_daily_field WHERE field_code='product'").get();
+    check("Template preserves custom product configuration", !!productField);
+    db.prepare("UPDATE tech_daily_field SET field_scope='item',depends_on_field_id=? WHERE id=?").run(deptField.id,productField.id);
 
     // 6. Test that subsequent updates do not inherit progress fields from the initial update
     const { attachFieldValues } = await import("../src/modules/daily/daily-helpers.js");
@@ -178,10 +178,7 @@ export async function testNewFeatures({ check, env, db, adminHeaders, viewerHead
       check("subsequent update inherits item-level field (Product)", hasProductInU2);
     }
 
-    // Clean up
-    db.prepare("DELETE FROM tech_daily_update_value WHERE update_id IN (?, ?)").run(u1Id, u2Id);
-    db.prepare("DELETE FROM tech_daily_update WHERE id IN (?, ?)").run(u1Id, u2Id);
-    db.prepare("DELETE FROM tech_daily_item WHERE id = ?").run(testItemId);
+    db.exec("ROLLBACK TO inheritance_fixture; RELEASE inheritance_fixture");
 
     // 7. Test that any username or email is allowed for signup
     const { isAllowedSignupEmail } = await import("../src/utils/helpers.js");

@@ -249,9 +249,9 @@ export const COMMON_DICTIONARY = {
     "vi": "Các mục đang hoạt động nhưng chưa cập nhật trong ngày đã chọn."
   },
   "inputTranslationNotice": {
-    "ko": "베트남어로 작성해도 저장 시 한국어·영어로 자동 번역됩니다. 숫자와 파트/랏 번호는 원문 그대로 보존됩니다.",
-    "en": "Write in Vietnamese if preferred. Free text is translated into Korean and English on save; numbers and part/lot codes are preserved.",
-    "vi": "Bạn có thể viết bằng tiếng Việt. Nội dung tự do sẽ được dịch sang tiếng Hàn và tiếng Anh khi lưu; số liệu và mã part/lot được giữ nguyên."
+    "ko": "번역이 있으면 표시하고 없으면 원문을 유지합니다. 숫자와 파트 및 LOT 번호는 번역하지 않습니다.",
+    "en": "Available translations are shown. Otherwise the original text is displayed. Numbers, part numbers and LOT IDs are preserved.",
+    "vi": "Hệ thống hiển thị bản dịch nếu có và giữ nguyên văn bản gốc khi chưa có bản dịch. Số liệu, mã linh kiện và mã LOT được giữ nguyên."
   },
   "newItemHeading": {
     "ko": "새 항목 등록",
@@ -389,14 +389,14 @@ export const COMMON_DICTIONARY = {
     "vi": "Xóa bản ghi báo cáo này"
   },
   "deleteDailyItemConfirm": {
-    "ko": "이 업무 항목과 모든 보고 기록을 삭제합니다. 복구할 수 없습니다. 삭제하시겠습니까?",
-    "en": "Delete this work item and all its report entries? This cannot be undone.",
-    "vi": "Xóa công việc này và tất cả bản ghi báo cáo? Không thể khôi phục."
+    "ko": "이 업무 항목과 모든 보고 기록을 삭제합니다. 30일 이내에 복원할 수 있습니다. 삭제하시겠습니까?",
+    "en": "Delete this work item and all its report entries? Recoverable for 30 days.",
+    "vi": "Xóa công việc này và tất cả bản ghi báo cáo? Có thể khôi phục trong 30 ngày."
   },
   "deleteDailyUpdateConfirm": {
-    "ko": "이 날짜의 보고 기록을 삭제합니다. 복구할 수 없습니다. 삭제하시겠습니까?",
-    "en": "Delete this report entry? This cannot be undone.",
-    "vi": "Xóa bản ghi báo cáo này? Không thể khôi phục."
+    "ko": "이 날짜의 보고 기록을 삭제합니다. 30일 이내에 복원할 수 있습니다. 삭제하시겠습니까?",
+    "en": "Delete this report entry? Recoverable for 30 days.",
+    "vi": "Xóa bản ghi báo cáo này? Có thể khôi phục trong 30 ngày."
   },
   "fieldNotFound": {
     "ko": "해당 입력항목을 찾을 수 없습니다.",

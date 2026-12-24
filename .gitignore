@@ -33,3 +33,6 @@ techops/backups/
 .DS_Store
 Thumbs.db
 
+
+# Local production exports
+DECRYPTED_LOG_*.txt

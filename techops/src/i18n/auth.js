@@ -3,6 +3,71 @@
  */
 
 export const AUTH_DICTIONARY = {
+  evalDenied: {
+    vi: "Tài khoản của bạn chưa có quyền xem đánh giá. Hãy liên hệ quản trị viên để kiểm tra quyền đánh giá.",
+    en: "Your account cannot view evaluations. Contact an administrator to review your evaluation access.",
+    ko: "평가 조회 권한이 없습니다. 관리자에게 평가 권한 확인을 요청하세요."
+  },
+  "evalAccess": {
+    "vi": "Quyền đánh giá",
+    "en": "Evaluation access",
+    "ko": "평가 권한"
+  },
+  "evalViewer": {
+    "vi": "Chỉ xem",
+    "en": "View only",
+    "ko": "조회"
+  },
+  "evalEditor": {
+    "vi": "Xem và sửa",
+    "en": "View and edit",
+    "ko": "조회 및 수정"
+  },
+  "evalBlocked": {
+    "vi": "Không truy cập",
+    "en": "No access",
+    "ko": "접근 차단"
+  },
+  "evalSaved": {
+    "vi": "Đã lưu quyền đánh giá.",
+    "en": "Evaluation access saved.",
+    "ko": "평가 권한을 저장했습니다."
+  },
+  "evalInvalid": {
+    "vi": "Không thể lưu quyền. Kiểm tra trạng thái tài khoản.",
+    "en": "Could not save access. Check the account status.",
+    "ko": "권한을 저장할 수 없습니다. 계정 상태를 확인하세요."
+  },
+  "evalHelp": {
+    "vi": "Duyệt tài khoản để cho phép đăng nhập. Thành viên mặc định được xem đánh giá. Chỉ cấp quyền sửa khi cần.",
+    "en": "Approve accounts to enable sign-in. Members can view evaluations by default. Grant editing only when needed.",
+    "ko": "계정 승인 후 로그인할 수 있습니다. 기본 평가 권한은 조회이며 필요한 경우 수정 권한을 부여하세요."
+  },
+  "evalPending": {
+    "vi": "Chờ duyệt tài khoản",
+    "en": "Awaiting account approval",
+    "ko": "계정 승인 대기"
+  },
+  "evalSave": {
+    "vi": "Lưu",
+    "en": "Save",
+    "ko": "저장"
+  },
+  "accountActions": {
+    "vi": "Thao tác",
+    "en": "Actions",
+    "ko": "작업"
+  },
+  "accountSearch": {
+    "vi": "Tìm theo tên hoặc tài khoản",
+    "en": "Search by name or username",
+    "ko": "이름 또는 아이디 검색"
+  },
+  "accountId": {
+    "vi": "Tài khoản",
+    "en": "Username",
+    "ko": "아이디"
+  },
   "login": {
     "ko": "로그인",
     "en": "Login",

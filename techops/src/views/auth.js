@@ -30,7 +30,7 @@ export function renderLoginView({ notice, error, lang }) {
         &nbsp;·&nbsp;
         ${escapeHtml(L.noAccountYet)} <a href="/signup">${escapeHtml(L.signup)}</a>
         &nbsp;·&nbsp;
-        <a href="/resend-verification">${escapeHtml(L.resendVerification)}</a>
+
       </p>
     </div>`,
   });
@@ -49,11 +49,11 @@ export function renderSignupView({ notice, error, lang }) {
       ${notice ? `<p class="muted">${escapeHtml(notice)}</p>` : ""}
       <form method="post" action="/signup">
         <label>${escapeHtml(L.username)}</label>
-        <input name="username" type="text" required autofocus placeholder="${lang === 'vi' ? 'Tên tài khoản (ví dụ: leanh, cuong, hoặc email)' : (lang === 'en' ? 'Username or email' : '아이디 또는 이메일')}">
+        <input name="username" type="text" required autofocus placeholder="${L.uiLoginHint}">
         <label>${escapeHtml(L.displayName)}</label>
-        <input name="display_name" required placeholder="${lang === 'vi' ? 'Ví dụ: Lê Anh, Phạm Quang, Nguyễn Văn A...' : (lang === 'en' ? 'e.g. John Doe' : '예: 홍길동')}">
+        <input name="display_name" required placeholder="${L.uiNameHint}">
         <label>${escapeHtml(L.password)}</label>
-        <input name="password" type="password" required minlength="8" placeholder="${lang === 'vi' ? 'Tối thiểu 8 ký tự' : (lang === 'en' ? 'Minimum 8 characters' : '8자 이상')}">
+        <input name="password" type="password" required minlength="8" placeholder="${L.uiPasswordHint}">
         ${error ? `<div class="err">${escapeHtml(error)}</div>` : ""}
         <div style="margin-top:16px;"><button type="submit">${escapeHtml(L.signupBtn)}</button></div>
       </form>
@@ -165,7 +165,7 @@ export function renderSetupDoneView({ lang }) {
   });
 }
 
-export function renderSetupView({ error, lang }) {
+export function renderSetupView({ error, lang, localToken }) {
   const L = t(lang);
   return layout({
     title: L.initialSetupTitle,
@@ -176,8 +176,8 @@ export function renderSetupView({ error, lang }) {
       <h2 style="margin-top:0;">${escapeHtml(L.createAdminHeading)}</h2>
       <p class="muted">${escapeHtml(L.setupOnlyNotice)}</p>
       <form method="post" action="/setup">
-        <label>${escapeHtml(L.setupToken)}</label>
-        <input name="setup_token" required>
+        ${localToken ? `<input type="hidden" name="setup_token" value="${escapeHtml(localToken)}">` : `<label>${escapeHtml(L.setupToken)}</label>
+        <input name="setup_token" required>`}
         <label>${escapeHtml(L.adminUsername)}</label>
         <input name="username" required>
         <label>${escapeHtml(L.displayName)}</label>

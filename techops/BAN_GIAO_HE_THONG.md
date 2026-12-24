@@ -11,9 +11,9 @@
 
 | Thành phần | Công nghệ / Đặc điểm |
 |------------|---------------------|
-| **Ngôn ngữ** | JavaScript ESM hiện đại (Node.js 22+ / Cloudflare Workers runtime) |
+| **Ngôn ngữ** | JavaScript ESM hiện đại (Node.js 24) |
 | **Kiểu render** | SSR (Server-Side Rendering) — Máy chủ render HTML hoàn chỉnh, không phụ thuộc client JS framework nặng |
-| **Cơ sở dữ liệu** | SQLite native (`node:sqlite` trên local server, Cloudflare D1 trên cloud) với chế độ WAL (Write-Ahead Logging) chịu tải cao |
+| **Cơ sở dữ liệu** | SQLite native (`node:sqlite` trên máy chủ LAN) với chế độ WAL (Write-Ahead Logging) chịu tải cao |
 | **Môi trường vận hành** | Hỗ trợ 100% Mạng LAN Nội bộ Offline (không cần Internet, không phụ thuộc CDN bên ngoài) |
 | **Đa ngôn ngữ** | Hỗ trợ 3 ngôn ngữ: Tiếng Hàn (`ko`), Tiếng Anh (`en`), Tiếng Việt (`vi`). Ngôn ngữ ưu tiên được lưu tự động theo từng tài khoản vào DB |
 
@@ -83,10 +83,10 @@ npm run start:lan
 * Máy chủ sẽ tự động lắng nghe trên mọi card mạng (`0.0.0.0:8788`).
 * Màn hình console sẽ tự động in ra địa chỉ IP LAN của máy chủ (ví dụ: `http://192.168.1.100:8788`). Các máy tính khác trong mạng nội bộ chỉ cần mở trình duyệt và truy cập vào địa chỉ này.
 
-### B. Tài khoản quản trị mặc định
-* **Tài khoản**: `admin@hanyangdgtvina.com`
-* **Mật khẩu mặc định**: `AdminPassword123!`
-*(Khuyến nghị đổi mật khẩu sau khi bàn giao thông qua nút Hồ sơ cá nhân ở góc trên bên phải).*
+### B. Tài khoản quản trị
+
+Tạo trên máy chủ tại http://127.0.0.1:8788/setup khi DB còn trống. Giữ tài khoản hiện có khi nâng cấp. Xem [README](README.md) để sao lưu và khôi phục.
+
 
 ### C. Sao lưu dữ liệu định kỳ (Backup Database)
 Để sao lưu dữ liệu SQLite an toàn (kể cả khi máy chủ đang chạy mà không làm gián đoạn):

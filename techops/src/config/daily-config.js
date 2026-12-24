@@ -1,5 +1,6 @@
 // 일일보고 설정의 표준 분류. 원본: MDL_SSD_통합관리기준.xlsx
 // 사이트의 기존 파트명과 맞추기 위해 원본의 MDL은 Module로 표시한다.
+export const CLASSIFICATION_CODES = ["department", "work_category", "work_type", "subcategory", "detail_category"];
 export const DAILY_CLASSIFICATION_FIELDS = ["소속부서", "업무구분", "업무유형", "중분류", "소분류"];
 
 export const DAILY_CLASSIFICATION_ROWS = [

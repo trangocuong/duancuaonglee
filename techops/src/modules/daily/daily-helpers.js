@@ -2,17 +2,17 @@ import {
   escapeHtml, json,
 } from "../../utils/helpers.js";
 import {
-  DEFAULT_LANG, STANDARD_OPTION_LABELS, DAILY_STATUS_LABELS,
+  t, DEFAULT_LANG, STANDARD_OPTION_LABELS, DAILY_STATUS_LABELS,
 } from "../../i18n/index.js";
 import {
   normalizeDailyStatusCode, buildDisplayTranslationMap, translatedText, mapWithConcurrency,
 } from "../translation/translation-service.js";
 import {
-  DAILY_CLASSIFICATION_FIELDS, DAILY_CLASSIFICATION_ROWS,
+  CLASSIFICATION_CODES, DAILY_CLASSIFICATION_ROWS,
 } from "../../config/daily-config.js";
 import { lotInput } from "../lot/lot-info.js";
 import {
-  loadDailyFields, resolveFieldLabel, resolveValueText, resolveOptionValue, isIdentifierField,
+  loadDailyFields, resolveFieldLabel, resolveValueText, displayOption, isIdentifierField,
 } from "../../routes/daily-fields.js";
 
 
@@ -33,9 +33,9 @@ export function firstDailyValue(map, ...keys) {
 }
 
 export function dailyGoodDefectValues(fields) {
-  let good = firstDailyValue(fields, "양품 수량", "양품");
-  let defect = firstDailyValue(fields, "불량 수량", "불량");
-  const combined = firstDailyValue(fields, "양품/불량 수량", "양품·불량 수량");
+  let good = firstDailyValue(fields, "good_quantity");
+  let defect = firstDailyValue(fields, "defect_quantity");
+  const combined = firstDailyValue(fields, "combined_quantity");
   if ((!good || !defect) && combined) {
     const parts = String(combined).split(/\s*[\/|:]\s*/, 2);
     if (!good && parts[0]) good = parts[0];
@@ -58,11 +58,11 @@ export function dailyAttentionItems(updates) {
   for (const update of updates) {
     const fields = getUpdateFieldMap(update);
     const rawFields = getUpdateRawFieldMap(update);
-    const rawStatus = firstDailyValue(rawFields, "상태") || update.rawStatusValue || "";
-    const status = firstDailyValue(fields, "상태") || update.statusValue || rawStatus;
-    const category = update.category || firstDailyValue(rawFields, "업무구분") || "";
-    const explicitIssueAction = firstDailyValue(fields, "이슈/조치내용", "이슈 및 조치내용");
-    const issueAction = explicitIssueAction || (/이슈대응|불량분석/.test(category) ? firstDailyValue(fields, "비고") : "");
+    const rawStatus = firstDailyValue(rawFields, "status") || update.rawStatusValue || "";
+    const status = firstDailyValue(fields, "status") || update.statusValue || rawStatus;
+    const category = update.category || firstDailyValue(rawFields, "work_category") || "";
+    const explicitIssueAction = firstDailyValue(fields, "issue_action");
+    const issueAction = explicitIssueAction || (/이슈대응|불량분석/.test(category) ? firstDailyValue(fields, "remark") : "");
     if (isIssueStatus(rawStatus) || issueAction) {
       actions.push({ ...update, status, rawStatus, issueAction, fields });
     }
@@ -83,10 +83,10 @@ export async function attachFieldValues(env, lang, updates) {
   if (!updates.length) return updates;
   const { fields } = await loadDailyFields(env, true);
   const fieldById = Object.fromEntries(fields.map((f) => [f.id, f]));
-  const statusField = fields.find((f) => f.label === "상태");
+  const statusField = fields.find((f) => f.field_code === "status");
   const values = await env.DB.prepare(
-    `SELECT * FROM tech_daily_update_value WHERE update_id IN (${updates.map(() => "?").join(",")})`
-  ).bind(...updates.map((u) => u.id)).all();
+    `SELECT * FROM tech_daily_update_value WHERE update_id IN (SELECT value FROM json_each(?))`
+  ).bind(JSON.stringify(updates.map((u) => u.id))).all();
   const valuesByUpdate = {};
   for (const v of values.results) {
     (valuesByUpdate[v.update_id] ||= {})[v.field_id] = v;
@@ -94,19 +94,20 @@ export async function attachFieldValues(env, lang, updates) {
   const itemIds = [...new Set(updates.map((u) => u.item_id).filter(Boolean))];
   const firstValuesByItem = {};
   if (itemIds.length) {
-    try {
-      const firstRows = await env.DB.prepare(
-        `SELECT v.*, u.item_id FROM tech_daily_update_value v
-           JOIN tech_daily_update u ON u.id = v.update_id
-          WHERE u.id IN (SELECT MIN(u2.id) FROM tech_daily_update u2 WHERE u2.item_id IN (${itemIds.map(() => "?").join(",")}) GROUP BY u2.item_id)`
-      ).bind(...itemIds).all();
-      for (const row of firstRows.results) {
-        const field = fieldById[row.field_id];
-        if (field && field.field_scope === "item") {
-          (firstValuesByItem[row.item_id] ||= {})[row.field_id] = row;
-        }
+    const firstRows = await env.DB.prepare(
+      `SELECT v.*, u.item_id FROM tech_daily_update_value v
+         JOIN tech_daily_update u ON u.id = v.update_id
+        WHERE u.id IN (SELECT MIN(u2.id) FROM tech_daily_update u2 WHERE u2.item_id IN (SELECT value FROM json_each(?)) GROUP BY u2.item_id)`
+    ).bind(JSON.stringify(itemIds)).all();
+    const fixed = await env.DB.prepare(
+      `SELECT * FROM tech_daily_item_fixed WHERE item_id IN (SELECT value FROM json_each(?))`
+    ).bind(JSON.stringify(itemIds)).all();
+    for (const row of [...firstRows.results, ...fixed.results]) {
+      const field = fieldById[row.field_id];
+      if (field && field.field_scope === "item") {
+        (firstValuesByItem[row.item_id] ||= {})[row.field_id] = row;
       }
-    } catch (_) {}
+    }
   }
   const fieldLabelTranslations = await buildDisplayTranslationMap(
     env,
@@ -126,11 +127,7 @@ export async function attachFieldValues(env, lang, updates) {
     if (isIdentifierField(field)) return row.value;
     if (field?.input_type === "select") {
       const opt = field.options?.find((o) => o.value === row.value);
-      if (opt) {
-        if (lang === "vi" && opt.value_vi) return opt.value_vi;
-        if (lang === "en" && opt.value_en) return opt.value_en;
-      }
-      return resolveOptionValue(row.value, lang, valueTranslations, field?.label === "상태");
+      return displayOption(opt || row, lang, valueTranslations, field?.field_code === "status");
     }
     return resolveValueText(row, lang, valueTranslations);
   };
@@ -146,7 +143,7 @@ export async function attachFieldValues(env, lang, updates) {
         .map(([fieldId, row]) => ({
           fieldId,
           field: fieldById[fieldId],
-          key: fieldById[fieldId] ? fieldById[fieldId].label : "-",
+          key: fieldById[fieldId] ? fieldById[fieldId].field_code : "-",
           label: fieldById[fieldId] ? resolveFieldLabel(fieldById[fieldId], lang, fieldLabelTranslations) : "-",
           rawValue: row.value,
           value: displayValue(row),
@@ -163,16 +160,16 @@ export async function attachFieldValues(env, lang, updates) {
 export function renderFieldInput(field, L, value = "", optionValueById = {}, lang = DEFAULT_LANG, translationMap = new Map(), hasClassification = false) {
   const name = `field_${field.id}`;
   const reqAttr = field.is_required ? " required" : "";
-  if (field.label === "LOTID") return lotInput(field, value, lang, escapeHtml);
+  if (field.field_code === "lot_id") return lotInput(field, value, lang, escapeHtml);
   if (field.input_type === "textarea") {
-    if (field.label === "파트넘버") {
-      return `<textarea name="${name}"${reqAttr} data-product-info aria-describedby="product-match-${field.id}" placeholder="Part number를 한 줄에 하나씩 입력">${escapeHtml(value)}</textarea>
+    if (field.field_code === "part_number") {
+      return `<textarea name="${name}"${reqAttr} data-product-info aria-describedby="product-match-${field.id}" placeholder="${escapeHtml(L.uiProductInput)}">${escapeHtml(value)}</textarea>
         <div id="product-match-${field.id}" class="muted" data-product-match aria-live="polite"></div>`;
     }
     return `<textarea name="${name}"${reqAttr}>${escapeHtml(value)}</textarea>`;
   }
   if (field.input_type === "select") {
-    const classificationLevel = hasClassification ? DAILY_CLASSIFICATION_FIELDS.indexOf(field.label) : -1;
+    const classificationLevel = hasClassification ? CLASSIFICATION_CODES.indexOf(field.field_code) : -1;
     // Standard classifications use the complete workbook path, not the generic
     // parent-value filter. CSV imports may contain the same value on many paths.
     const dependsAttr = classificationLevel < 0 && field.depends_on_field_id ? ` data-depends-on="field_${field.depends_on_field_id}"` : "";
@@ -182,15 +179,8 @@ export function renderFieldInput(field, L, value = "", optionValueById = {}, lan
     const choices = classificationLevel >= 0 ? [...new Map(field.options.map((option) => [option.value, option])).values()] : field.options;
     const opts = choices.map((o) => {
       const parentAttr = classificationLevel < 0 && o.parent_option_id ? ` data-parent="${escapeHtml(optionValueById[o.parent_option_id] || "")}"` : "";
-      let optLabel = o.value;
-      if (lang === "vi" && o.value_vi) {
-        optLabel = o.value_vi;
-      } else if (lang === "en" && o.value_en) {
-        optLabel = o.value_en;
-      } else {
-        optLabel = resolveOptionValue(o.value, lang, translationMap, field.label === "상태");
-      }
-      return `<option value="${escapeHtml(o.value)}"${parentAttr} ${o.value === value ? "selected" : ""}>${escapeHtml(optLabel)}</option>`;
+      const optLabel = displayOption(o, lang, translationMap, field.field_code === "status");
+      return `<option value="${escapeHtml(o.value)}"${parentAttr} ${o.value === value || (field.field_code==="status" && value && normalizeDailyStatusCode(value) && normalizeDailyStatusCode(value)===normalizeDailyStatusCode(o.value)) ? "selected" : ""}>${escapeHtml(optLabel)}</option>`;
     }).join("");
     return `<select name="${name}"${dependsAttr}${classificationAttr}><option value=""></option>${opts}</select>`;
   }
@@ -216,9 +206,9 @@ export const CASCADING_SELECT_SCRIPT = `<script>
         if (sel.selectedOptions[0] && sel.selectedOptions[0].hidden) sel.value = '';
         sel.dispatchEvent(new Event('change'));
       }
-      if (!parent._hasCascadeSync) {
+      if (!sel._hasCascadeSync) {
         parent.addEventListener('change', sync);
-        parent._hasCascadeSync = true;
+        sel._hasCascadeSync = true;
       }
       sync();
     });
@@ -232,7 +222,8 @@ export const CASCADING_SELECT_SCRIPT = `<script>
 })();
 </script>`;
 
-export function dailyClassificationScript() {
+export function dailyClassificationScript(lang = DEFAULT_LANG) {
+  const L = t(lang);
   return `<script>
 (function(){
   var rows=${JSON.stringify(DAILY_CLASSIFICATION_ROWS)};
@@ -265,11 +256,11 @@ export function dailyClassificationScript() {
   function checkProducts(){
     var values=product.value.split(/\\r?\\n/).map(function(v){return v.trim();}).filter(Boolean).slice(0,20);
     if(!values.length){ output.textContent=''; return; }
-    output.textContent='제품정보 확인 중...';
+    output.textContent=${JSON.stringify(L.uiChecking)};
     Promise.all(values.map(function(value){
       return fetch('/api/product-match?q='+encodeURIComponent(value)).then(function(r){return r.json();})
-        .then(function(result){ return value+' : '+(result.matches[0]?.display || '일치 제품 없음'); })
-        .catch(function(){ return value+' : 조회 실패'; });
+        .then(function(result){ return value+' : '+(result.matches[0]?.display || ${JSON.stringify(L.uiNoMatch)}); })
+        .catch(function(){ return value+' : '+${JSON.stringify(L.uiLookupFailed)}; });
     })).then(function(lines){ output.textContent=lines.join(' / '); });
   }
   product.addEventListener('input',function(){ clearTimeout(timer); timer=setTimeout(checkProducts,300); });
@@ -341,4 +332,4 @@ export async function describePartNumberMatches(env, rawValue) {
 }
 
 // #endregion
-
+

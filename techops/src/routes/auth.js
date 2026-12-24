@@ -57,9 +57,13 @@ export async function getCurrentUser(request, env) {
   const token = cookies["session"];
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.display_name, u.role, u.preferred_lang, s.expires_at
+    `SELECT u.id, u.username, u.display_name, u.role, u.part, u.preferred_lang, s.expires_at,
+       EXISTS(SELECT 1 FROM tech_leads WHERE user_id=u.id AND part=u.part) AS is_lead,
+       CASE WHEN u.role='admin' THEN (SELECT COUNT(*) FROM tech_requests WHERE status='pending')
+          + (SELECT COUNT(*) FROM techops_users WHERE email_verified_at IS NULL AND blocked_at IS NULL)
+       ELSE (SELECT COUNT(*) FROM tech_requests WHERE requester=u.id AND status='pending') END AS pending_count
        FROM techops_sessions s JOIN techops_users u ON u.id = s.user_id
-      WHERE s.id = ?`
+      WHERE s.id = ? AND u.email_verified_at IS NOT NULL AND u.blocked_at IS NULL`
   ).bind(token).first();
   if (!row) return null;
   if (new Date(row.expires_at + "Z") < new Date()) return null;
@@ -76,29 +80,9 @@ export async function requireAuth(request, env) {
 // #region 이메일 발송 (Resend API)
 
 export async function sendAppEmail(env, toEmail, subject, bodyHtml) {
-  if (!env.RESEND_API_KEY) {
-    console.log("RESEND_API_KEY not configured; cannot send email to", toEmail);
-    return false;
-  }
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: env.RESET_EMAIL_FROM || "Workmanager <onboarding@resend.dev>",
-        to: [toEmail],
-        subject,
-        html: bodyHtml,
-      }),
-    });
-    if (!res.ok) { const bodyText = await res.text().catch(() => ""); console.log("sendAppEmail http error", res.status, bodyText); } return res.ok;
-  } catch (e) {
-    console.log("sendAppEmail failed:", e && e.message);
-    return false;
-  }
+  if (env.LAN_MODE || !env.testMailbox) return false;
+  env.testMailbox.push({ to:toEmail, subject, html:bodyHtml });
+  return true;
 }
 
 export async function sendResetEmail(env, toEmail, lang, resetUrl) {
@@ -153,7 +137,7 @@ export async function handleLoginPost(request, env) {
   }
 
   const user = await env.DB.prepare(
-    `SELECT id, username, display_name, role, password_hash, password_salt, email_verified_at FROM techops_users WHERE username = ?`
+    `SELECT id, username, display_name, role, password_hash, password_salt, email_verified_at, blocked_at FROM techops_users WHERE username = ?`
   ).bind(username).first();
 
   const ok = user ? await verifyPassword(password, user.password_salt, user.password_hash) : false;
@@ -171,9 +155,10 @@ export async function handleLoginPost(request, env) {
     return pageLogin(request, env, L.invalidCredentials);
   }
 
+  if (user.blocked_at) return pageLogin(request, env, L.accountBlocked);
   if (!user.email_verified_at) {
     // 자격 증명은 정상이므로 로그인 실패로 집계하지 않음 (계정 잠금 대상 아님)
-    return pageLogin(request, env, L.emailNotVerified);
+    return pageLogin(request, env, env.LAN_MODE ? L.pendingApprovalNotice : L.emailNotVerified);
   }
   if (user.role !== "admin" && !isClientIpAllowed(request, env)) {
     return pageLogin(request, env, L.ipRestricted);
@@ -203,7 +188,7 @@ export async function handleLangSwitch(request, code, env) {
   if (referer) {
     try {
       const u = new URL(referer);
-      back = u.pathname + u.search;
+      if (u.origin===new URL(request.url).origin && !u.pathname.startsWith("//")) back = u.pathname + u.search;
     } catch (e) { /* ignore malformed referer */ }
   }
   if (env && LANGS.includes(code)) {
@@ -254,7 +239,7 @@ export async function handleSignupPost(request, env) {
   }
 
   const { salt, hash } = await hashPassword(password);
-  const requireVerification = !!env.RESEND_API_KEY;
+  const requireVerification = !env.LAN_MODE && !!env.testMailbox;
   const requireAdminApproval = env.REQUIRE_ADMIN_APPROVAL === "true" || env.REQUIRE_ADMIN_APPROVAL === true || !!env.LAN_MODE;
   const now = new Date();
   // RESEND_API_KEY가 있거나 관리자 승인 모드(LAN_MODE)인 경우, email_verified_at은 null로 설정되어
@@ -297,7 +282,7 @@ export async function handleVerifyEmail(request, env) {
   const token = url.searchParams.get("token") || "";
 
   const row = token ? await env.DB.prepare(
-    `SELECT token, user_id, expires_at, used_at FROM techops_email_verifications WHERE token = ?`
+    `SELECT token, user_id, expires_at, used_at FROM techops_email_verifications WHERE token = ? AND user_id IN (SELECT id FROM techops_users WHERE blocked_at IS NULL)`
   ).bind(token).first() : null;
   const valid = row && !row.used_at && new Date(row.expires_at + "Z") > new Date();
 
@@ -324,7 +309,7 @@ export async function handleResendVerificationPost(request, env) {
   const username = String(form.get("username") || "").trim().toLowerCase();
 
   if (username) {
-    const user = await env.DB.prepare(`SELECT id, email_verified_at FROM techops_users WHERE username = ?`).bind(username).first();
+    const user = await env.DB.prepare(`SELECT id, email_verified_at FROM techops_users WHERE username = ? AND blocked_at IS NULL`).bind(username).first();
     if (user && !user.email_verified_at) {
       const token = randomToken(48);
       const now = new Date();
@@ -452,7 +437,7 @@ export async function pageSetup(request, env, error) {
   if (count > 0) {
     return html(renderSetupDoneView({ lang }), 403);
   }
-  return html(renderSetupView({ error, lang }));
+  return html(renderSetupView({ error, lang, localToken:env.LAN_MODE ? env.SETUP_TOKEN : null }));
 }
 
 export async function handleSetupPost(request, env) {
@@ -463,7 +448,7 @@ export async function handleSetupPost(request, env) {
 
   const form = await request.formData();
   const setupToken = String(form.get("setup_token") || "");
-  const username = String(form.get("username") || "").trim();
+  const username = String(form.get("username") || "").trim().toLowerCase();
   const displayName = String(form.get("display_name") || "").trim();
   const password = String(form.get("password") || "");
 
@@ -476,7 +461,7 @@ export async function handleSetupPost(request, env) {
 
   const { salt, hash } = await hashPassword(password);
   await env.DB.prepare(
-    `INSERT INTO techops_users (username, password_hash, password_salt, display_name, role, email_verified_at) VALUES (?, ?, ?, ?, 'admin', datetime('now'))`
+    `INSERT INTO techops_users (username, password_hash, password_salt, display_name, role, email_verified_at) SELECT ?, ?, ?, ?, 'admin', datetime('now') WHERE NOT EXISTS(SELECT 1 FROM techops_users)`
   ).bind(username, hash, salt, displayName).run();
 
   return redirect("/login");
@@ -491,7 +476,7 @@ export async function handleChangePassword(request, env, user) {
   const L = t(lang);
 
   if (!currentPassword) {
-    return json({ error: L.currentPasswordRequired || "Please enter current password" }, 400);
+    return json({ error: L.currentPasswordRequired }, 400);
   }
 
   // Xác minh mật khẩu hiện tại trong DB
@@ -515,7 +500,13 @@ export async function handleChangePassword(request, env, user) {
     return json({ error: L.passwordMismatch }, 400);
   }
   const { salt, hash } = await hashPassword(newPassword);
-  await env.DB.prepare("UPDATE techops_users SET password_hash = ?, password_salt = ? WHERE id = ?")
-    .bind(hash, salt, user.id).run();
+  const [changed]=await env.DB.batch([
+    env.DB.prepare("UPDATE techops_users SET password_hash=?,password_salt=? WHERE id=? AND password_hash=?")
+      .bind(hash,salt,user.id,dbUser.password_hash),
+    env.DB.prepare("DELETE FROM techops_sessions WHERE user_id=? AND id<>? AND EXISTS(SELECT 1 FROM techops_users WHERE id=? AND password_hash=?)")
+      .bind(user.id,parseCookies(request).session,user.id,hash),
+    env.DB.prepare("DELETE FROM techops_password_resets WHERE user_id=?").bind(user.id)
+  ]);
+  if (!changed.meta.changes) return json({error:L.currentPasswordIncorrect},409);
   return json({ success: true, message: L.passwordChangedSuccess });
 }

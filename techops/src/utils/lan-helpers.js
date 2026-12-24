@@ -27,7 +27,7 @@ export function isPrivateLanIp(ipString) {
   if (parts.length !== 4) return false;
 
   const numParts = parts.map(Number);
-  if (numParts.some(isNaN)) return false;
+  if (parts.some(s=>!/^\d{1,3}$/.test(s)) || numParts.some(n=>n>255)) return false;
 
   const [a, b] = numParts;
 
@@ -45,9 +45,6 @@ export function isPrivateLanIp(ipString) {
 
   // 169.254.0.0/16 (Link-local)
   if (a === 169 && b === 254) return true;
-
-  // 107.0.0.0/8 (Mạng nội bộ Intranet nhà xưởng/doanh nghiệp)
-  if (a === 107) return true;
 
   return false;
 }
@@ -68,3 +65,17 @@ export function getLocalLanIps() {
   return ips;
 }
 
+
+// Some factory networks use non-RFC1918 addresses. Trust only a directly
+// attached subnet in that case.
+export function lanPeer(ip, ranges=[]) {
+  const addr=ip.replace(/^::ffff:/,"");
+  if(isPrivateLanIp(addr)) return true;
+  if(!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(addr)) return false;
+  const number=s=>s.split(".").reduce((a,b)=>(a<<8)|Number(b),0);
+  const value=number(addr);
+  return ranges.some(({address,netmask})=>{
+    const mask=number(netmask);
+    return mask!==0 && (value&mask)===(number(address)&mask);
+  });
+}

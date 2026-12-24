@@ -19,6 +19,11 @@ export const MASTER_MAIN_CLASS = "daily-work-page master-page";
 export const MASTER_DATA_TYPES = ["TEXT", "NUMBER", "SELECT", "YN", "DATE"];
 export const MASTER_CODE_RE = /^[A-Z][A-Z0-9_]*$/;
 
+function masterDescription(set, lang) {
+  const key = { SSD_PRODUCT: "ssdDescription", PROCESS_ID: "processDescription", DM_PRODUCT: "dmDescription" }[set.code];
+  return key && set.description === t("ko")[key] ? t(lang)[key] : set.description || "";
+}
+
 export function masterSetName(set, lang) {
   return set[`name_${lang}`] || set.name_ko;
 }
@@ -74,7 +79,7 @@ export function masterNotFoundPage(user, lang, L, message) {
 }
 
 export async function pageMasterIndex(request, env, user) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   const [{ results: sets }, { results: countRows }] = await Promise.all([
     env.DB.prepare(`SELECT * FROM tech_master_set WHERE active = 1 ORDER BY sort_order, id`).all(),
@@ -88,7 +93,7 @@ export async function pageMasterIndex(request, env, user) {
     cards.push(`<a href="/master/${escapeHtml(set.code)}" class="card master-set-card">
       <span class="master-set-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
       <h3>${escapeHtml(masterSetName(set, lang))}</h3>
-      <p class="muted">${escapeHtml(set.description || "")}</p>
+      <p class="muted">${escapeHtml(masterDescription(set, lang))}</p>
       <p class="master-count">${count}<span> ${escapeHtml(L.masterRowCountLabel)}</span></p>
     </a>`);
   }
@@ -105,7 +110,7 @@ export async function pageMasterIndex(request, env, user) {
 }
 
 export async function pageMasterList(request, env, user, code) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   const url = new URL(request.url);
 
@@ -206,7 +211,7 @@ export async function pageMasterList(request, env, user, code) {
     user, lang, activeNav: "master-data", mainClass: MASTER_MAIN_CLASS,
     body: `<header class="daily-heading">
       <div><h2>${escapeHtml(masterSetName(set, lang))} <span class="daily-count">${totalCount}</span></h2>
-      <p class="muted">${escapeHtml(set.description || "")}</p></div>
+      <p class="muted">${escapeHtml(masterDescription(set, lang))}</p></div>
       <a class="daily-secondary" href="/master">${escapeHtml(L.backToList)}</a>
     </header>
     <div class="card daily-toolbar">
@@ -229,7 +234,7 @@ export async function pageMasterList(request, env, user, code) {
 }
 
 export async function pageMasterRowDetail(request, env, user, code, id) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   const set = await loadMasterSet(env, code);
   if (!set) return masterNotFoundPage(user, lang, L, L.masterSetNotFound);
@@ -265,7 +270,7 @@ export async function pageMasterRowDetail(request, env, user, code, id) {
 }
 
 export async function pageMasterSetup(request, env, user) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -306,7 +311,7 @@ export async function pageMasterSetup(request, env, user) {
 }
 
 export async function handleMasterSetCreate(request, env, user) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -332,7 +337,7 @@ export async function handleMasterSetCreate(request, env, user) {
 }
 
 export async function handleMasterSetUpdate(request, env, user, code) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -354,7 +359,7 @@ export async function handleMasterSetUpdate(request, env, user, code) {
 }
 
 export async function pageMasterSetDetail(request, env, user, code) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -433,7 +438,7 @@ export async function pageMasterSetDetail(request, env, user, code) {
 }
 
 export async function handleMasterFieldCreate(request, env, user, code) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -464,7 +469,7 @@ export async function handleMasterFieldCreate(request, env, user, code) {
 }
 
 export async function pageMasterFieldDetail(request, env, user, code, fieldId) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -506,7 +511,7 @@ export async function pageMasterFieldDetail(request, env, user, code, fieldId) {
 }
 
 export async function handleMasterFieldUpdate(request, env, user, code, fieldId) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -543,7 +548,7 @@ export async function handleMasterFieldUpdate(request, env, user, code, fieldId)
 }
 
 export async function handleMasterFieldDelete(request, env, user, code, fieldId) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -554,7 +559,7 @@ export async function handleMasterFieldDelete(request, env, user, code, fieldId)
 
 // 인접한 필드와 sort_order 를 맞바꾼다. handleDailyFieldMove와 같은 방식이며 set_id로 스코프만 좁혔다.
 export async function handleMasterFieldMove(request, env, user, code, fieldId) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -589,7 +594,7 @@ export async function handleMasterFieldMove(request, env, user, code, fieldId) {
 
 // #endregion
 export async function handleMasterRowCreate(request, env, user, code) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -633,7 +638,7 @@ export async function handleMasterRowCreate(request, env, user, code) {
 }
 
 export async function handleMasterRowUpdate(request, env, user, code, id) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 
@@ -676,7 +681,7 @@ export async function handleMasterRowUpdate(request, env, user, code, id) {
 }
 
 export async function handleMasterRowDelete(request, env, user, code, id) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   if (user.role !== "admin") return forbiddenResponse(user, lang, L);
 

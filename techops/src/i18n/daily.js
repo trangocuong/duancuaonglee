@@ -9,9 +9,9 @@ export const DAILY_DICTIONARY = {
     "vi": "Tiêu chuẩn phân loại báo cáo hàng ngày"
   },
   "standardAppliedNotice": {
-    "ko": "표준 분류와 LOTID를 적용하고 기존 보고 이력을 삭제했습니다.",
-    "en": "Applied standard classification and LOTID, and cleared previous report history.",
-    "vi": "Đã áp dụng phân loại tiêu chuẩn và LOTID, đồng thời xóa lịch sử báo cáo cũ."
+    "vi": "Đã áp dụng mẫu chuẩn và giữ nguyên lịch sử báo cáo.",
+    "en": "Standard settings applied. Report history preserved.",
+    "ko": "표준 설정을 적용했습니다. 보고 이력은 유지됩니다."
   },
   "standardDesc": {
     "ko": "MDL·SSD 통합관리기준의 70개 조합을 사용합니다. 화면에서는 기존 파트명에 맞춰 MDL을 Module로 표시합니다.",
@@ -24,9 +24,9 @@ export const DAILY_DICTIONARY = {
     "vi": "Áp dụng cấu hình tiêu chuẩn"
   },
   "applyStandardConfirm": {
-    "ko": "기존 일일보고 이력과 현재 항목 설정을 삭제하고 표준 설정으로 교체합니다. 계속하시겠습니까?",
-    "en": "This will delete all existing daily report history and replace current field settings with the standard configuration. Do you want to continue?",
-    "vi": "Thao tác này sẽ XÓA TOÀN BỘ lịch sử báo cáo cũ và thay thế cài đặt trường hiện tại bằng cấu hình chuẩn. Bạn có chắc chắn muốn tiếp tục?"
+    "vi": "Áp dụng cấu hình chuẩn và bổ sung mục còn thiếu? Lịch sử báo cáo sẽ được giữ lại.",
+    "en": "Apply standard settings and add missing entries? Report history will be preserved.",
+    "ko": "표준 설정을 적용하고 누락된 항목을 추가할까요? 보고 이력은 유지됩니다."
   },
   "fieldTitle": {
     "ko": "제목",
@@ -296,7 +296,7 @@ export const DAILY_DICTIONARY = {
   "fieldTransferWords": {
     "ko": [
       "일일보고 항목 관리 CSV",
-      "설정 항목·입력유형·순서·번역·선택값·상위 연결을 가져오고 내보냅니다. 같은 항목명은 번역·순서·상위항목을 갱신하며 선택값은 추가합니다. 기존 항목의 입력유형 변경 및 삭제는 상세 설정에서 처리하세요. 여러 선택값은 항목 정보를 반복하여 행마다 하나씩 작성합니다. UTF-8 CSV, 최대 500행·1MB.",
+      "설정 항목·입력유형·순서·번역·선택값·상위 연결을 가져오고 내보냅니다. 같은 field_code(없으면 항목명)는 번역·순서·상위항목을 갱신하며 선택값은 추가합니다. 기존 항목의 입력유형 변경 및 삭제는 상세 설정에서 처리하세요. 여러 선택값은 항목 정보를 반복하여 행마다 하나씩 작성합니다. UTF-8 CSV, 최대 5000행·1MB.",
       "빈 양식",
       "검사 및 미리보기",
       "설정 반영",
@@ -309,7 +309,7 @@ export const DAILY_DICTIONARY = {
     ],
     "en": [
       "Daily field settings CSV",
-      "Import/export fields, types, order, translations, options and parent links. Matching names update translations, order and parent fields, while choices are added. Change an existing input type or delete a field in detail settings. Repeat field metadata for each option. UTF-8 CSV, up to 500 rows / 1MB.",
+      "Import/export fields, types, order, translations, options and parent links. Matching codes (names for older files) update translations, order and parent fields, while choices are added. Change an existing input type or delete a field in detail settings. Repeat field metadata for each option. UTF-8 CSV, up to 5000 rows / 1MB.",
       "Blank template",
       "Validate and preview",
       "Apply settings",
@@ -322,7 +322,7 @@ export const DAILY_DICTIONARY = {
     ],
     "vi": [
       "CSV cài đặt mục báo cáo",
-      "Nhập/xuất mục, kiểu, thứ tự, bản dịch, lựa chọn và liên kết cha. Tên trùng sẽ cập nhật bản dịch, thứ tự và mục cha; các lựa chọn được thêm vào. Đổi kiểu nhập hoặc xóa mục tại cài đặt chi tiết. Lặp thông tin mục cho mỗi lựa chọn. CSV UTF-8, tối đa 500 dòng / 1MB.",
+      "Nhập/xuất mục, kiểu, thứ tự, bản dịch, lựa chọn và liên kết cha. Mã trùng (hoặc tên với tệp cũ) sẽ cập nhật bản dịch, thứ tự và mục cha, các lựa chọn được thêm vào. Đổi kiểu nhập hoặc xóa mục tại cài đặt chi tiết. Lặp thông tin mục cho mỗi lựa chọn. CSV UTF-8, tối đa 5000 dòng / 1MB.",
       "Mẫu trống",
       "Kiểm tra và xem trước",
       "Áp dụng",

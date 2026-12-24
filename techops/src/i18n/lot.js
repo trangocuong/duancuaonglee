@@ -3,6 +3,101 @@
  */
 
 export const LOT_DICTIONARY = {
+  flowWords: {
+    "ko": {
+      "headers": [
+        "원 LOT",
+        "단계",
+        "구분",
+        "LOTID",
+        "부모 / 병합 대상",
+        "분할 / 병합 수량",
+        "현재 수량",
+        "Timestamp",
+        "상태"
+      ],
+      "types": {
+        "Root": "원 LOT",
+        "Split": "분할",
+        "Merge": "병합"
+      },
+      "actions": [
+        "판정 결과 및 Hold 해제 확인",
+        "다음 공정 및 최신 수량 확인",
+        "See LOT에서 현재 공정·상태·수량 조회",
+        "회수·재투입·폐기 결과 확인"
+      ],
+      "noFile": "후속 파일 없음",
+      "merged": "병합 완료 → ",
+      "unknown": "병합 방향 확인 필요: ",
+      "uploaded": "파일 있음",
+      "history": "이후 업로드 이력 없음: ",
+      "created": "생성 공정: ",
+      "missing": "현재 상태 없음"
+    },
+    "vi": {
+      "headers": [
+        "LOT gốc",
+        "Cấp",
+        "Loại",
+        "LOTID",
+        "LOT cha / đích",
+        "Số lượng tách / gộp",
+        "Số lượng hiện tại",
+        "Thời điểm",
+        "Trạng thái"
+      ],
+      "types": {
+        "Root": "LOT gốc",
+        "Split": "Tách",
+        "Merge": "Gộp"
+      },
+      "actions": [
+        "Xác nhận kết quả xử lý và bỏ giữ LOT",
+        "Xác nhận công đoạn tiếp theo và số lượng mới nhất",
+        "Tra cứu công đoạn, trạng thái và số lượng trong See LOT",
+        "Xác nhận kết quả thu hồi, tái nhập hoặc loại bỏ"
+      ],
+      "noFile": "Chưa có tệp tiếp theo",
+      "merged": "Đã gộp vào ",
+      "unknown": "Chưa xác nhận hướng gộp: ",
+      "uploaded": "Đã tải lên",
+      "history": "Không có lịch sử tải lên sau ",
+      "created": "Tạo từ ",
+      "missing": "Chưa có trạng thái hiện tại"
+    },
+    "en": {
+      "headers": [
+        "Root LOT",
+        "Level",
+        "Type",
+        "LOT NO",
+        "Parent / Target",
+        "Split / Merge QTY",
+        "Current QTY",
+        "Timestamp",
+        "Status"
+      ],
+      "types": {
+        "Root": "Root",
+        "Split": "Split",
+        "Merge": "Merge"
+      },
+      "actions": [
+        "Confirm disposition and release",
+        "Confirm next process and latest quantity",
+        "Query See LOT for current process, status and quantity",
+        "Confirm recycle, re-entry or disposal result"
+      ],
+      "noFile": "No follow-up file",
+      "merged": "Merged into ",
+      "unknown": "Merge direction unconfirmed: ",
+      "uploaded": "Uploaded",
+      "history": "No uploaded history after ",
+      "created": "Created from ",
+      "missing": "Current status unavailable"
+    }
+  },
   "lotWords": {
     "ko": {
       "entry": "LOTID를 한 줄에 하나씩 입력",

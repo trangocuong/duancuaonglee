@@ -6,14 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const dbPath = process.env.DB_PATH || path.resolve("./techops_local.db");
+import { lanPath as dbPath, appDir } from "../src/utils/local-db.mjs";
 
 if (!fs.existsSync(dbPath)) {
   console.error(`[Backup Error] Không tìm thấy tệp cơ sở dữ liệu tại: ${dbPath}`);
   process.exit(1);
 }
 
-const backupDir = path.resolve("./backups");
+const backupDir = path.resolve(appDir, "backups");
 if (!fs.existsSync(backupDir)) {
   fs.mkdirSync(backupDir, { recursive: true });
 }

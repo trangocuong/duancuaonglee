@@ -1,3 +1,4 @@
+import { operations } from "./src/routes/operations.js";
 import appPackage from "./package.json" with { type: "json" };
 import {
   json, html, plainText, redirect,
@@ -47,8 +48,9 @@ import {
   pageUserApprovals, handleMemberAccount, handleUserApprove,
   handleUserPasswordReset, handleUserPromote, handleUserDemote, handleUserRevoke,
   handleAdminUserCreate, handleAdminUserRemove,
+  handleEvaluationAccess,
 } from "./src/routes/users.js";
-import { RETIRED_DAILY_FIELDS, handleLotInfoApi } from "./src/modules/lot/lot-info.js";
+import { RETIRED_CODES, handleLotInfoApi } from "./src/modules/lot/lot-info.js";
 import { handleLotTracker } from "./src/modules/lot/lot-tracker.js";
 
 /**
@@ -57,6 +59,22 @@ import { handleLotTracker } from "./src/modules/lot/lot-tracker.js";
  */
 export default {
   async fetch(request, env, ctx) {
+    const audit = { path:new URL(request.url).pathname, id:crypto.randomUUID() };
+    if (env.DB?.runAudited) {
+      if (audit.path==="/signup") audit.actor="signup";
+      return env.DB.runAudited(audit,()=>dispatch(request,env,ctx,audit));
+    }
+    const response = await dispatch(request,env,ctx,audit);
+    if (audit.actor && response.status < 400) {
+      try {
+        await env.DB.prepare("INSERT INTO tech_activity(actor,action,target) VALUES (?,?,?)")
+          .bind(audit.actor,request.method,new URL(request.url).pathname).run();
+      } catch (error) { console.error("activity",error.message); }
+    }
+    return response;
+  }
+};
+async function dispatch(request,env,ctx,audit) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
@@ -90,6 +108,8 @@ export default {
         if (method === "POST") return handleSignupPost(request, env);
       }
 
+      if (env.LAN_MODE && ["/verify-email","/resend-verification","/reset-password","/forgot-password"].includes(path))
+        return pageLogin(request,env,requestL.localReset);
       if (path === "/verify-email" && method === "GET") return handleVerifyEmail(request, env);
 
       if (path === "/resend-verification") {
@@ -117,15 +137,33 @@ export default {
         return redirect("/login");
       }
 
+      if (!["GET","HEAD","OPTIONS"].includes(method)) audit.actor=user.username;
+      if (path === "/ops" || path.startsWith("/ops/")) return await operations(request,env,user,path);
       if (path === "/api/user/change-password" && method === "POST") {
         return handleChangePassword(request, env, user);
       }
 
-      if (path.startsWith("/api/evaluation/")) return handleEvaluationApi(request, env, user);
-      if (path.startsWith("/evaluation/") && method === "GET") return evaluationAsset(request);
+      if (path.startsWith("/api/evaluation/")) {
+        if (env.DB.atomicResponse && !["GET","HEAD"].includes(method))
+          return await env.DB.atomicResponse(DB=>handleEvaluationApi(request,{...env,DB},user));
+        return handleEvaluationApi(request,env,user);
+      }
+      if (path.startsWith("/evaluation/") && method === "GET") return evaluationAsset(request, user);
 
       if (path === "/" && method === "GET") return redirect("/daily-reports");
-      if (path === "/tasks" && method === "GET") return pageEvaluation(request, user);
+      if (path === "/tasks" && method === "GET") {
+        if (new URL(request.url).searchParams.get("section") === "users" && user.role === "admin") return redirect("/admin/users");
+        if (user.role !== "admin") {
+          const permission = await env.DB.prepare("SELECT status FROM tech_eval_permissions WHERE user_id=?").bind(user.id).first();
+          if (permission && permission.status !== "approved") {
+            const lang = getLang(request, user), L = t(lang);
+            return html(layout({ title: L.navTasks, user, lang, activeNav: "tasks",
+              body: `<section class="card"><h2>${escapeHtml(L.navTasks)}</h2><p>${escapeHtml(L.evalDenied)}</p>
+                <a href="/daily-reports">${escapeHtml(L.tabDailyReport)}</a></section>` }), 403);
+          }
+        }
+        return pageEvaluation(request, user);
+      }
       if (path === "/tasks/legacy" && method === "GET") return pageDashboard(request, env, user);
       if (path === "/daily-reports" && method === "GET") return pageDailyReports(request, env, user);
       if (path === "/daily-fields/export" && method === "GET") return fieldTransfer(request, env, user, true);
@@ -171,14 +209,16 @@ export default {
       if (path === "/admin/users" && method === "GET") return pageUserApprovals(request, env, user);
       if (path === "/admin/users/create" && method === "POST") return await handleAdminUserCreate(request, env, user);
 
+      const evalAccess = path.match(/^\/admin\/users\/(\d+)\/evaluation$/);
+      if (evalAccess && method === "POST") return await handleEvaluationAccess(request, env, user, evalAccess[1]);
       const userRemoveMatch = path.match(/^\/admin\/users\/(\d+)\/remove$/);
       if (userRemoveMatch && method === "POST") return await handleAdminUserRemove(request, env, user, userRemoveMatch[1]);
 
       const memberAccountMatch = path.match(/^\/admin\/users\/(\d+)\/(edit|delete)$/);
       if (memberAccountMatch && (method === "GET" || method === "POST")) return await handleMemberAccount(request, env, user, memberAccountMatch[1], memberAccountMatch[2]);
 
-      const userApproveMatch = path.match(/^\/admin\/users\/(\d+)\/approve$/);
-      if (userApproveMatch && method === "POST") return handleUserApprove(request, env, user, userApproveMatch[1]);
+      const userApproveMatch = path.match(/^\/admin\/users\/(\d+)\/(approve|unblock)$/);
+      if (userApproveMatch && method === "POST") return handleUserApprove(request, env, user, userApproveMatch[1], userApproveMatch[2]);
 
       const userPasswordResetMatch = path.match(/^\/admin\/users\/(\d+)\/password-reset$/);
       if (userPasswordResetMatch && method === "POST") return handleUserPasswordReset(request, env, user, userPasswordResetMatch[1]);
@@ -187,17 +227,17 @@ export default {
       if (userPromoteMatch && method === "POST") return handleUserPromote(request, env, user, userPromoteMatch[1]);
 
       const userDemoteMatch = path.match(/^\/admin\/users\/(\d+)\/demote$/);
-      if (userDemoteMatch && method === "POST") return handleUserDemote(request, env, user, userDemoteMatch[1]);
+      if (userDemoteMatch && method === "POST") return await handleUserDemote(request, env, user, userDemoteMatch[1]);
 
       const userRevokeMatch = path.match(/^\/admin\/users\/(\d+)\/revoke$/);
-      if (userRevokeMatch && method === "POST") return handleUserRevoke(request, env, user, userRevokeMatch[1]);
+      if (userRevokeMatch && method === "POST") return await handleUserRevoke(request, env, user, userRevokeMatch[1]);
 
       if (path === "/api/lot-info" && method === "GET") {
-        const lang = getLang(request);
+        const lang = getLang(request, user);
         return await handleLotInfoApi(request, env, lang);
       }
       if (path === "/lot-tracker" && ["GET", "POST"].includes(method)) {
-        const lang = getLang(request);
+        const lang = getLang(request, user);
         return await handleLotTracker(request, env, user, { lang, esc: escapeHtml,
           render: (body, status = 200) => html(layout({ title: "LOT Tracker", user, lang, activeNav: "daily", mainClass: "daily-work-page", body: dailyWorkSubtabs(t(lang), "tracker", user) + body }), status) });
       }
@@ -205,18 +245,20 @@ export default {
       if (managedDailyField && user.role === "admin") {
         const allFields = (await loadDailyFields(env, true)).fields;
         const field = allFields.find(f => String(f.id) === managedDailyField[1]);
-        if (hasDailyClassification(allFields) && field && (RETIRED_DAILY_FIELDS.has(field.label) || (field.label === "LOTID" && method !== "GET" && !path.endsWith("/move")))) return plainText(requestL.notFoundPlain, 404);
+        if (hasDailyClassification(allFields) && field && (RETIRED_CODES.has(field.field_code) || (field.field_code === "lot_id" && method !== "GET" && !path.endsWith("/move")))) return plainText(requestL.notFoundPlain, 404);
       }
       if (path === "/daily-items/new" && method === "POST") return await handleDailyItemCreate(request, env, user);
 
       const dailyItemDetailMatch = path.match(/^\/daily-items\/(\d+)$/);
       if (dailyItemDetailMatch && method === "GET") return pageDailyItemDetail(request, env, user, dailyItemDetailMatch[1]);
 
+      const edit = path.match(/^\/daily-items\/(\d+)\/updates\/(\d+)\/edit$/);
+      if (edit && method==="POST") return await handleDailyItemAddUpdate(request,env,user,edit[1],edit[2]);
       const dailyItemUpdateMatch = path.match(/^\/daily-items\/(\d+)\/updates$/);
       if (dailyItemUpdateMatch && method === "POST") return await handleDailyItemAddUpdate(request, env, user, dailyItemUpdateMatch[1]);
 
-      const dailyItemCloseMatch = path.match(/^\/daily-items\/(\d+)\/close$/);
-      if (dailyItemCloseMatch && method === "POST") return handleDailyItemClose(request, env, user, dailyItemCloseMatch[1]);
+      const dailyItemCloseMatch = path.match(/^\/daily-items\/(\d+)\/(close|reopen)$/);
+      if (dailyItemCloseMatch && method === "POST") return handleDailyItemClose(request, env, user, dailyItemCloseMatch[1],dailyItemCloseMatch[2]);
 
       const dailyItemDeleteMatch = path.match(/^\/daily-items\/(\d+)\/delete$/);
       if (dailyItemDeleteMatch && method === "POST") return handleDailyItemDelete(request, env, user, dailyItemDeleteMatch[1]);
@@ -269,6 +311,9 @@ export default {
 
       return plainText(requestL.notFoundPlain, 404);
     } catch (err) {
+      if (String(err).includes("last active admin")) return plainText(requestL.keepAdmin,409);
+      if (String(err).includes("tech_submissions.token")) return plainText(requestL.alreadySubmitted,409);
+      if (String(err).includes("closed daily item")) return plainText(requestL.itemClosedNotice,409);
       console.error("Unhandled request error", {
         method,
         path,
@@ -277,8 +322,7 @@ export default {
       });
       return plainText(requestL.internalServerError, 500);
     }
-  },
-};
+}
 
 // #endregion
 

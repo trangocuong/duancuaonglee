@@ -2,10 +2,10 @@ import {
   COMMON_SECURITY_HEADERS, plainText, html, escapeHtml,
 } from "../utils/helpers.js";
 import { layout } from "../views/layout.js";
-import { getLang, t } from "../i18n/index.js";
+import { getLang, LANGS, t } from "../i18n/index.js";
 import { clientJs, clientCss, reportTemplate } from "../../evaluation/generated/assets.js";
 
-export function evaluationAsset(request) {
+export function evaluationAsset(request, user) {
   const url = new URL(request.url);
   const headers = { ...COMMON_SECURITY_HEADERS };
   if (url.pathname === "/evaluation/client.js") return new Response(clientJs, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
@@ -15,14 +15,16 @@ export function evaluationAsset(request) {
     return new Response(bytes, { headers: { ...headers, "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": 'attachment; filename="evaluation-report-template.xlsx"' } });
   }
   if (url.pathname !== "/evaluation/app") return plainText("Not found", 404);
-  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>평가업무 관리</title><link rel="stylesheet" href="/evaluation/client.css"></head><body><div id="evaluation-root"></div><script type="module" src="/evaluation/client.js"></script></body></html>`, {
+  const requested = url.searchParams.get("lang");
+  const lang = LANGS.includes(requested) ? requested : getLang(request, user);
+  return new Response(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t(lang).navTasks)}</title><link rel="stylesheet" href="/evaluation/client.css"></head><body><div id="evaluation-root"></div><script type="module" src="/evaluation/client.js"></script></body></html>`, {
     headers: { ...headers, "x-frame-options": "SAMEORIGIN", "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" },
   });
 }
 
 export function pageEvaluation(request, user) {
-  const lang = getLang(request), requested = new URL(request.url).searchParams.get("section") || "overview";
-  const sections = ["overview", "list", "new-product", "mass-report", "history", "reports", ...(user.role === "admin" ? ["users"] : [])];
+  const lang = getLang(request, user), requested = new URL(request.url).searchParams.get("section") || "overview";
+  const sections = ["overview", "list", "new-product", "mass-report", "history", "reports"];
   const section = sections.includes(requested) ? requested : "overview";
   // The frame fills the space under the fixed header so only the evaluation document scrolls.
   // While a Q-EVAL dialog is open the frame covers the whole window; dialogs are wider than the

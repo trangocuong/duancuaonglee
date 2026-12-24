@@ -1,3 +1,4 @@
+import { ownerSql } from "./operations.js";
 import {
   escapeHtml, html, redirect, isValidIsoDate, businessDateString, addDays,
 } from "../utils/helpers.js";
@@ -10,19 +11,19 @@ import {
 import {
   buildDisplayTranslationMap, translateText, warmTranslationCache, translatedText,
 } from "../modules/translation/translation-service.js";
-import { normalizeLotIds } from "../modules/lot/lot-info.js";
+import { normalizeLotIds, lotScript } from "../modules/lot/lot-info.js";
 import {
   loadDailyFields, activeDailyFields, hasDailyClassification, resolveOptionValue, resolveFieldLabel,
 } from "./daily-fields.js";
 import {
   attachFieldValues, getUpdateFieldMap, getUpdateRawFieldMap, firstDailyValue,
-  dailyGoodDefectValues, isIssueStatus, isDoneStatus, dailyAttentionItems, renderFieldInput, CASCADING_SELECT_SCRIPT,
+  dailyGoodDefectValues, isIssueStatus, isDoneStatus, dailyAttentionItems, renderFieldInput, dailyClassificationScript, CASCADING_SELECT_SCRIPT,
 } from "../modules/daily/daily-helpers.js";
 
 export const STALE_THRESHOLD_DAYS = 3;
 
 export async function pageDailyReports(request, env, user) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   const U = L.dailyUi;
   const url = new URL(request.url);
@@ -45,7 +46,7 @@ export async function pageDailyReports(request, env, user) {
   const loadLiveUpdatesForDate = async (date) => {
     if (!date) return [];
     const sql = selectedPart === "all"
-      ? `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+      ? `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, ${ownerSql} AS owner, i.owner_user_id, i.co_owner_user_id,
                 u_author.display_name AS author_name
            FROM tech_daily_update u
            JOIN tech_daily_item i ON i.id = u.item_id
@@ -53,7 +54,7 @@ export async function pageDailyReports(request, env, user) {
           WHERE u.id IN (
             SELECT MAX(u2.id) FROM tech_daily_update u2 WHERE u2.report_date = ? GROUP BY u2.item_id
           ) ORDER BY i.part, i.category, i.title`
-      : `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+      : `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, ${ownerSql} AS owner, i.owner_user_id, i.co_owner_user_id,
                 u_author.display_name AS author_name
            FROM tech_daily_update u
            JOIN tech_daily_item i ON i.id = u.item_id
@@ -82,17 +83,17 @@ export async function pageDailyReports(request, env, user) {
   // 정체 항목(활성 상태인데 STALE_THRESHOLD_DAYS일 넘게 업데이트가 없는 항목)은 선택한
   // 날짜와 무관하게 "지금" 기준으로 계산하되 선택한 파트에 맞춰 표시한다.
   const openItemsQuery = env.DB.prepare(
-    `SELECT i.id, i.part, i.category, i.title, i.owner,
+    `SELECT i.id, i.part, i.category, i.title, ${ownerSql} AS owner, i.owner_user_id, i.co_owner_user_id,
         (SELECT MAX(u.report_date) FROM tech_daily_update u WHERE u.item_id = i.id) AS latest_date,
         (SELECT v.value FROM tech_daily_update u JOIN tech_daily_update_value v ON v.update_id = u.id
-           JOIN tech_daily_field f ON f.id = v.field_id AND (f.label = '상태' OR f.label_en = 'Status' OR f.label_vi = 'Trạng thái')
+           JOIN tech_daily_field f ON f.id = v.field_id AND f.field_code = 'status'
           WHERE u.item_id = i.id ORDER BY u.report_date DESC, u.id DESC LIMIT 1) AS latest_status
        FROM tech_daily_item i WHERE i.closed_at IS NULL`
   ).all();
 
   const activeUsersQuery = env.DB.prepare(
     `SELECT id, username, display_name, part FROM techops_users
-      WHERE email_verified_at IS NOT NULL AND role = 'member' AND part IN ('SSD', 'Module')
+      WHERE email_verified_at IS NOT NULL AND blocked_at IS NULL AND role = 'member' AND part IN ('SSD', 'Module')
       ORDER BY display_name`
   ).all();
 
@@ -105,6 +106,13 @@ export async function pageDailyReports(request, env, user) {
   ]);
   const activeUsers = activeUsersRes?.results || [];
 
+  const mine = url.searchParams.get("mine")==="1";
+  const assigned = row => row.owner_user_id===user.id || row.co_owner_user_id===user.id;
+  if (mine) {
+    reports.results = [];
+    openItems.results = openItems.results.filter(assigned);
+    liveUpdates.splice(0,liveUpdates.length,...liveUpdates.filter(assigned));
+  }
   const actions = dailyAttentionItems(liveUpdates);
 
   const dateOptions = dates.map((d) =>
@@ -112,12 +120,8 @@ export async function pageDailyReports(request, env, user) {
   ).join("");
 
   const todayStr = businessDateString();
-  const isCompletedItem = (it) => {
-    const s = it.latest_status;
-    return isDoneStatus(s) || s === "COMPLETED" || s === "완료" || s === "DONE" || s === "Hoàn thành";
-  };
   const scopedOpenItems = openItems.results
-    .filter((item) => !isCompletedItem(item))
+    .filter((item) => !isDoneStatus(item.latest_status))
     .filter((item) => selectedPart === "all" || item.part === selectedPart);
   const reportTextTranslations = await buildDisplayTranslationMap(env, [
     ...liveUpdates.map((update) => update.title),
@@ -145,16 +149,18 @@ export async function pageDailyReports(request, env, user) {
   let rolloverUpdates = [];
   if (selectedDate === todayStr && unreportedItems.length) {
     const unrepIds = unreportedItems.map((it) => it.id);
-    const placeholders = unrepIds.map(() => "?").join(",");
-    const rolloverSql = `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, i.owner,
+
+    const rolloverSql = `SELECT u.id, u.report_date, u.created_at, u.author_id, i.id AS item_id, i.part, i.category, i.title, ${ownerSql} AS owner, i.owner_user_id, i.co_owner_user_id,
                 u_author.display_name AS author_name
           FROM tech_daily_update u
           JOIN tech_daily_item i ON i.id = u.item_id
           LEFT JOIN techops_users u_author ON u_author.id = u.author_id
          WHERE u.id IN (
-           SELECT MAX(u2.id) FROM tech_daily_update u2 WHERE u2.item_id IN (${placeholders}) GROUP BY u2.item_id
+           SELECT (SELECT u2.id FROM tech_daily_update u2 WHERE u2.item_id=source.id AND u2.report_date<=?
+              ORDER BY u2.report_date DESC,u2.id DESC LIMIT 1)
+           FROM tech_daily_item source WHERE source.id IN (SELECT value FROM json_each(?))
          ) ORDER BY i.part, i.category, i.title`;
-    const rolloverRes = await env.DB.prepare(rolloverSql).bind(...unrepIds).all();
+    const rolloverRes = await env.DB.prepare(rolloverSql).bind(todayStr,JSON.stringify(unrepIds)).all();
     if (rolloverRes.results.length) {
       const attached = await attachFieldValues(env, lang, rolloverRes.results);
       rolloverUpdates = attached
@@ -162,9 +168,9 @@ export async function pageDailyReports(request, env, user) {
         .filter((u) => {
           const rawFields = getUpdateRawFieldMap(u);
           const fields = getUpdateFieldMap(u);
-          const rawStatus = firstDailyValue(rawFields, "상태") || u.rawStatusValue || "";
-          const status = firstDailyValue(fields, "상태") || u.statusValue || rawStatus;
-          return !isDoneStatus(rawStatus) && status !== "COMPLETED" && status !== "완료" && status !== "DONE";
+          const rawStatus = firstDailyValue(rawFields, "status") || u.rawStatusValue || "";
+          const status = firstDailyValue(fields, "status") || u.statusValue || rawStatus;
+          return !isDoneStatus(rawStatus || status);
         });
     }
   }
@@ -192,75 +198,78 @@ export async function pageDailyReports(request, env, user) {
     const overview = live.map((u) => {
       const fields = getUpdateFieldMap(u);
       const raw = getUpdateRawFieldMap(u);
-      const status = firstDailyValue(fields, "상태") || u.statusValue || "-";
-      const rawStatus = firstDailyValue(raw, "상태") || u.rawStatusValue || status;
-      const work = firstDailyValue(fields, "작업내용");
-      const issue = firstDailyValue(fields, "이슈/조치내용", "이슈 및 조치내용");
-      const remark = firstDailyValue(fields, "비고");
+      const status = firstDailyValue(fields, "status") || u.statusValue || "-";
+      const rawStatus = firstDailyValue(raw, "status") || u.rawStatusValue || status;
+      const position = key => allFields.find(f => f.field_code === key)?.card_position || "body";
+      const work = position("work_details") === "body" && fields.work_details;
+      const issue = position("issue_action") === "body" && fields.issue_action;
+      const product = position("product") === "body" && fields.product;
+
       const statusClass = isIssueStatus(rawStatus) ? "issue" : isDoneStatus(rawStatus) ? "done" : "";
 
       // Group fields by card position
       const badges = [];
       const highlights = [];
-      const extraBodies = [];
+      const details = [];
       for (const fv of (u.fieldValues || [])) {
-        const fieldMeta = allFields.find(f => f.id == fv.fieldId || f.label === fv.key);
+        const fieldMeta = allFields.find(f => f.id == fv.fieldId || f.field_code === fv.key);
         const pos = fieldMeta?.card_position || "body";
+        if (fv.key === "status" && !u.isUnreportedToday) continue;
+        if (pos === "body" && (["product","work_details","issue_action"].includes(fv.key) ||
+          (["category","work_category"].includes(fv.key) && fv.rawValue === u.category))) continue;
         if (pos === "badge") {
           badges.push(`<span class="status-pill" style="background:var(--accent-soft);color:var(--accent-soft-text);border:1px solid var(--border);padding:2px 8px;font-size:12px;">${escapeHtml(fv.label)}: <strong>${escapeHtml(fv.value)}</strong></span>`);
         } else if (pos === "highlight") {
           highlights.push(`<div style="font-size:14px;font-weight:600;color:var(--accent);margin:4px 0;">${escapeHtml(fv.label)}: ${escapeHtml(fv.value)}</div>`);
-        } else if (pos === "body" && !["상태", "작업내용", "이슈/조치내용", "비고"].includes(fv.key)) {
-          extraBodies.push(`<p class="daily-content" style="margin:2px 0;"><strong>${escapeHtml(fv.label)}</strong> · ${escapeHtml(fv.value)}</p>`);
+        } else {
+          details.push(fv);
         }
       }
 
       return `<article class="daily-overview${statusClass ? ` is-${statusClass}` : ""} no-print">
         <div class="daily-overview-head">
           <div class="daily-overview-title">
-            <div class="muted">${escapeHtml(resolveOptionValue(u.category || "-", lang, reportTextTranslations))}${fields["제품"] ? ` · ${escapeHtml(fields["제품"])}` : ""}</div>
+            <div class="muted">${escapeHtml(resolveOptionValue(u.category || "-", lang, reportTextTranslations))}${product ? ` · ${escapeHtml(product)}` : ""}</div>
             <h4><a href="/daily-items/${u.item_id}">${escapeHtml(translatedText(u.title, reportTextTranslations))}</a></h4>
           </div>
           <div class="daily-overview-meta">
-            ${u.isUnreportedToday ? `<span class="status-pill" style="background:#fff3cd;color:#856404;border:1px solid #ffeeba;">⚠️ ${escapeHtml(lang === "vi" ? "Chưa cập nhật hôm nay" : "오늘 미보고")}</span>` : `<span class="status-pill ${statusClass}">${escapeHtml(status)}</span>`}
+            ${u.isUnreportedToday ? `<span class="status-pill" style="background:#fff3cd;color:#856404;border:1px solid #ffeeba;">⚠️ ${escapeHtml(L.uiMissingToday)}</span>` : `<span class="status-pill ${statusClass}">${escapeHtml(status)}</span>`}
             <span class="muted">${escapeHtml(L.colAssignee)} · <strong>${escapeHtml(u.owner || "-")}</strong></span>
-            ${u.author_name && u.author_name !== u.owner ? `<span class="muted" style="font-size:12px;margin-left:4px;" title="Người thực tế gửi báo cáo">(${escapeHtml(lang === "vi" ? "Người nhập" : "Reporter")}: <strong>${escapeHtml(u.author_name)}</strong>)</span>` : ""}
+            ${u.author_name && u.author_name !== u.owner ? `<span class="muted" style="font-size:12px;margin-left:4px;" title="${escapeHtml(L.uiSubmittedBy)}">(${escapeHtml(L.uiReporter)}: <strong>${escapeHtml(u.author_name)}</strong>)</span>` : ""}
             <span class="muted" style="font-size:12px;">🕒 ${escapeHtml(u.report_date)}${u.created_at ? ` (${u.created_at.slice(11, 16)})` : ""}</span>
           </div>
         </div>
         ${badges.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;">${badges.join("")}</div>` : ""}
         ${highlights.join("")}
         ${work ? `<p class="daily-content">${escapeHtml(work)}</p>` : ""}
-        ${extraBodies.join("")}
         ${issue ? `<p class="daily-content daily-issue"><strong>${escapeHtml(L.colIssueAction)}</strong> · ${escapeHtml(issue)}</p>` : ""}
-        ${remark ? `<p class="daily-content muted"><strong>${escapeHtml(L.colRemark)}</strong> · ${escapeHtml(remark)}</p>` : ""}
-        <details class="daily-field-details"><summary>${escapeHtml(U.details)}</summary><dl>${(u.fieldValues || []).map(f => `<div><dt>${escapeHtml(f.label)}</dt><dd>${escapeHtml(f.value)}</dd></div>`).join("")}</dl></details>
+        ${details.length ? `<details class="daily-field-details"><summary>${escapeHtml(U.details)}</summary><dl>${details.map(f => `<div><dt>${escapeHtml(f.label)}</dt><dd>${escapeHtml(f.value)}</dd></div>`).join("")}</dl></details>` : ""}
       </article>`;
     }).join("");
 
     const summaryRows = live.map((u) => {
       const fields = getUpdateFieldMap(u);
       const rawFields = getUpdateRawFieldMap(u);
-      const status = firstDailyValue(fields, "상태") || u.statusValue || "-";
-      const rawStatus = firstDailyValue(rawFields, "상태") || u.rawStatusValue || status;
-      const progress = firstDailyValue(fields, "진행률");
-      const issueAction = firstDailyValue(fields, "이슈/조치내용", "이슈 및 조치내용");
+      const status = firstDailyValue(fields, "status") || u.statusValue || "-";
+      const rawStatus = firstDailyValue(rawFields, "status") || u.rawStatusValue || status;
+      const progress = firstDailyValue(fields, "progress");
+      const issueAction = firstDailyValue(fields, "issue_action");
       const quantities = dailyGoodDefectValues(fields);
       const statusClass = isIssueStatus(rawStatus) ? "issue" : isDoneStatus(rawStatus) ? "done" : "";
       return `
       <tr>
-        <td data-label="${escapeHtml(L.colCategory)}">${escapeHtml(resolveOptionValue(u.category || firstDailyValue(fields, "업무구분") || "-", lang, reportTextTranslations))}</td>
-        <td data-label="${escapeHtml(L.colProduct)}">${escapeHtml(firstDailyValue(fields, "제품") || "-")}</td>
+        <td data-label="${escapeHtml(L.colCategory)}">${escapeHtml(resolveOptionValue(u.category || firstDailyValue(fields, "work_category") || "-", lang, reportTextTranslations))}</td>
+        <td data-label="${escapeHtml(L.colProduct)}">${escapeHtml(firstDailyValue(fields, "product") || "-")}</td>
         <td data-label="${escapeHtml(L.colTitle)}"><a href="/daily-items/${u.item_id}">${escapeHtml(translatedText(u.title, reportTextTranslations))}</a></td>
-        <td data-label="${escapeHtml(L.colProcess)}">${escapeHtml(firstDailyValue(fields, "진행중인 공정") || "-")}</td>
-        <td data-label="${escapeHtml(L.colPartNumber)}">${escapeHtml(firstDailyValue(fields, "파트넘버") || "-")}</td>
-        <td data-label="${escapeHtml(L.colLotNumber)}">${escapeHtml(firstDailyValue(fields, "랏넘버") || "-")}</td>
-        <td data-label="${escapeHtml(L.colQuantity)}">${escapeHtml(firstDailyValue(fields, "수량") || "-")}</td>
+        <td data-label="${escapeHtml(L.colProcess)}">${escapeHtml(firstDailyValue(fields, "process") || "-")}</td>
+        <td data-label="${escapeHtml(L.colPartNumber)}">${escapeHtml(firstDailyValue(fields, "part_number") || "-")}</td>
+        <td data-label="${escapeHtml(L.colLotNumber)}">${escapeHtml(firstDailyValue(fields, "lot_id", "lot_number") || "-")}</td>
+        <td data-label="${escapeHtml(L.colQuantity)}">${escapeHtml(firstDailyValue(fields, "quantity") || "-")}</td>
         <td data-label="${escapeHtml(L.colGoodQuantity)}">${escapeHtml(quantities.good || "-")}</td>
         <td data-label="${escapeHtml(L.colDefectQuantity)}">${escapeHtml(quantities.defect || "-")}</td>
-        <td data-label="${escapeHtml(L.colYield)}">${escapeHtml(firstDailyValue(fields, "수율") || "-")}</td>
+        <td data-label="${escapeHtml(L.colYield)}">${escapeHtml(firstDailyValue(fields, "yield_rate") || "-")}</td>
         <td data-label="${escapeHtml(L.colStatus)}"><span class="status-pill ${statusClass}">${escapeHtml(status)}</span>${progress ? `<div class="muted">${escapeHtml(progress)}</div>` : ""}</td>
-        <td data-label="${escapeHtml(L.colIssueAction)}">${detailCell(issueAction || firstDailyValue(fields, "비고"))}</td>
+        <td data-label="${escapeHtml(L.colIssueAction)}">${detailCell(issueAction || firstDailyValue(fields, "remark"))}</td>
         <td data-label="${escapeHtml(L.colAssignee)}">${escapeHtml(u.owner || "-")}</td>
       </tr>`;
     }).join("");
@@ -324,14 +333,15 @@ export async function pageDailyReports(request, env, user) {
       <td>${escapeHtml(item.latest_date || "-")}</td>
     </tr>`).join("");
 
-  const partField = allFields.find(f => f.label === "소속부서" || f.label === "Bộ phận" || f.label === "부서" || f.label_vi === "Bộ phận" || f.label_en === "Department" || f.label === "Part");
+  const partField = allFields.find(f => f.field_code === "department");
   const deptFieldName = partField ? `field_${partField.id}` : "part";
 
-  const fixedFields = allFields.filter(f => f.field_scope === "item");
+  const useFullForm = hasDailyClassification(allFields);
+  const fixedFields = useFullForm ? allFields : allFields.filter(f => f.field_scope === "item");
   const fixedInputs = fixedFields.map(f => `
     <div>
       <label style="font-weight:600;display:block;margin-bottom:4px;">${escapeHtml(resolveFieldLabel(f, lang, reportTextTranslations))}${f.is_required ? ' <span style="color:var(--danger)">*</span>' : ''}</label>
-      ${renderFieldInput(f, L, "", optionValueById, lang, reportTextTranslations, false)}
+      ${renderFieldInput(f, L, "", optionValueById, lang, reportTextTranslations, useFullForm)}
     </div>
   `).join("");
 
@@ -366,35 +376,36 @@ export async function pageDailyReports(request, env, user) {
       }
     </style>
     <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface);">
-      <h3 style="margin:0;font-size:16px;color:var(--heading);font-weight:700;">✨ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : "새 일일업무 등록")}</h3>
-      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);padding:4px 8px;border-radius:6px;line-height:1;" title="Đóng">✕</button>
+      <h3 style="margin:0;font-size:16px;color:var(--heading);font-weight:700;">✨ ${escapeHtml(L.uiCreateTask)}</h3>
+      <button type="button" onclick="document.getElementById('create-item-dialog').close()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);padding:4px 8px;border-radius:6px;line-height:1;" title="${escapeHtml(L.uiClose)}">✕</button>
     </div>
     <form method="post" action="/daily-items/new" style="padding:20px;background:var(--surface);">
       <div style="display:flex;flex-direction:column;gap:14px;">
         ${fixedInputs}
-        <div>
+        ${useFullForm ? `<label>${escapeHtml(L.filterDate)}<input type="date" name="report_date" value="${businessDateString()}" ${user.role === "admin" ? "" : "readonly"} required></label>` : `<div>
           <label>${escapeHtml(L.colTitle)} <span style="color:var(--danger)">*</span></label>
-          <input name="title" required placeholder="${escapeHtml(lang === "vi" ? "Ví dụ: Đánh giá FW NVMe SSD..." : "업무 제목을 입력하세요")}">
-        </div>
+          <input name="title" required placeholder="${escapeHtml(L.uiTaskExample)}">
+        </div>`}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
           <div>
-            <label>${escapeHtml(L.colAssignee)} (Chính) <span style="color:var(--danger)">*</span></label>
-            <select name="owner" id="create-item-owner">
-              ${activeUsers.map(u => `<option value="${escapeHtml(u.display_name)}" ${u.display_name === (user.display_name || user.username) ? "selected" : ""} data-user-part="${escapeHtml(u.part || '')}">${escapeHtml(u.display_name)}${u.part ? ` (${u.part})` : ""}</option>`).join("") || `<option value="${escapeHtml(user.display_name || user.username)}">${escapeHtml(user.display_name || user.username)}</option>`}
+            <label>${escapeHtml(L.colAssignee)} <span style="color:var(--danger)">*</span></label>
+            <select name="owner_user_id" id="create-item-owner">
+              <option value="${user.id}">${escapeHtml(user.display_name)} (${escapeHtml(user.username)})</option>
+              ${activeUsers.filter(u => u.id !== user.id).map(u => `<option value="${u.id}" data-user-part="${escapeHtml(u.part)}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)})</option>`).join("")}
             </select>
           </div>
           <div>
-            <label>${escapeHtml(lang === "vi" ? "Người cùng làm (Phụ)" : "Co-Assignee")}</label>
-            <select name="co_owner" id="create-item-co-owner">
-              <option value="">-- ${escapeHtml(lang === "vi" ? "Không có" : "None")} --</option>
-              ${activeUsers.map(u => `<option value="${escapeHtml(u.display_name)}" data-user-part="${escapeHtml(u.part || "")}">${escapeHtml(u.display_name)}${u.part ? ` (${u.part})` : ""}</option>`).join("")}
+            <label>${escapeHtml(L.uiCoOwner)}</label>
+            <select name="co_owner_user_id" id="create-item-co-owner">
+              <option value="">-- ${escapeHtml(L.uiNone)} --</option>
+              ${activeUsers.map(u => `<option value="${u.id}" data-user-part="${escapeHtml(u.part || "")}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)})</option>`).join("")}
             </select>
           </div>
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;border-top:1px solid var(--border);padding-top:14px;">
         <button type="button" class="secondary" onclick="document.getElementById('create-item-dialog').close()">${escapeHtml(L.cancel)}</button>
-        <button type="submit" class="daily-primary">${escapeHtml(lang === "vi" ? "Tạo & Tiếp tục" : L.submit)}</button>
+        <button type="submit" class="daily-primary">${escapeHtml(L.uiContinue)}</button>
       </div>
     </form>
     <script>
@@ -416,7 +427,7 @@ export async function pageDailyReports(request, env, user) {
               Array.prototype.forEach.call(sel.options, function(opt) {
                 if (!opt.value) return;
                 var uPart = String(opt.getAttribute('data-user-part') || '').trim();
-                var match = curDept ? (uPart === curDept) : true;
+                var match = (!curDept || !uPart || uPart === curDept) && !(sel === coOwnerSel && opt.value === ownerSel.value);
                 opt.hidden = !match;
                 opt.style.display = match ? '' : 'none';
                 if (match && opt.selected) {
@@ -430,6 +441,7 @@ export async function pageDailyReports(request, env, user) {
             });
           }
 
+          if (!ownerSel._sync) { ownerSel.addEventListener("change", filter); ownerSel._sync=true; }
           if (deptSel && !deptSel._hasAssigneeSync) {
             deptSel.addEventListener('change', filter);
             deptSel._hasAssigneeSync = true;
@@ -452,8 +464,9 @@ export async function pageDailyReports(request, env, user) {
     ${dailyWorkSubtabs(L, "report", user)}
     <header class="daily-heading">
       <div><h2>${escapeHtml(L.dailyReportsHeading)}</h2><p class="muted no-print">${escapeHtml(U.intro)}</p></div>
-      <a class="daily-primary no-print" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">+ ${escapeHtml(lang === "vi" ? "Tạo công việc mới" : U.write)}</a>
+      <a class="daily-primary no-print" href="/daily-items" onclick="event.preventDefault(); document.getElementById('create-item-dialog').showModal(); if (window.initCascadingSelects) window.initCascadingSelects(); if (window.syncAssigneesByDepartment) window.syncAssigneesByDepartment();">+ ${escapeHtml(U.write)}</a>
     </header>
+    <div class="daily-stats no-print">${[[L.activeWork+" · "+todayStr,scopedOpenItems.length],[L.lateWork+" · "+todayStr,staleItems.length],[L.needsWork+" · "+(selectedDate||"—"),unreportedItems.length],[L.issuesCount+" · "+(selectedDate||"—"),actions.length]].map(([key,n])=>`<div class="card">${escapeHtml(key)}<strong>${n}</strong></div>`).join("")}</div>
     <div class="card daily-toolbar no-print">
       <form method="get" action="/daily-reports" class="daily-filter">
         <div>
@@ -468,6 +481,7 @@ export async function pageDailyReports(request, env, user) {
             <option value="Module" ${selectedPart === "Module" ? "selected" : ""}>Module</option>
           </select>
         </div>
+        <label><input type="checkbox" name="mine" value="1" ${mine?"checked":""}> ${escapeHtml(L.mine)}</label>
         <div><button type="submit">${escapeHtml(L.filterApply)}</button></div>
       </form>
     </div>
@@ -497,6 +511,6 @@ export async function pageDailyReports(request, env, user) {
       </div>
     </details>` : ""}
     ${modalHtml}
-    ${CASCADING_SELECT_SCRIPT}
+    ${CASCADING_SELECT_SCRIPT}${useFullForm ? dailyClassificationScript(lang) + lotScript(lang) : ""}
 ` }));
-}
+}

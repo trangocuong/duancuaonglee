@@ -364,25 +364,20 @@ async function main() {
   res = await worker.fetch(new Request(`https://x/reset-password?token=${resetRow.token}`), env, {});
   check("used reset token cannot be reused", res.status === 400);
 
-  // 26) RESEND_API_KEY가 설정된 경우: 회원가입은 이메일 인증 완료 전까지 로그인 불가
-  const realFetch = globalThis.fetch;
-  let lastEmailPayload = null;
-  globalThis.fetch = async (url, opts) => {
-    lastEmailPayload = { url, body: JSON.parse(opts.body) };
-    return { ok: true };
-  };
-  const envWithEmail = { ...env, RESEND_API_KEY: "test-resend-key" };
+  // 26) testMailbox가 설정된 경우: 회원가입은 이메일 인증 완료 전까지 로그인 불가
+  const testMailbox=[];
+  const envWithEmail = { ...env, testMailbox };
 
   res = await worker.fetch(new Request("https://x/signup", {
     method: "POST",
     body: new URLSearchParams({ username: "member2@hanyangdgtvina.com", display_name: "직원2", password: "memberpass2" }),
     headers: allowedOfficeIpHeaders,
   }), envWithEmail, {});
-  check("signup with RESEND_API_KEY redirects to verify notice", res.status === 302 && res.headers.get("location") === "/login?verify=1");
-  check("verification email was sent via Resend API", lastEmailPayload && lastEmailPayload.url === "https://api.resend.com/emails" && lastEmailPayload.body.to.includes("member2@hanyangdgtvina.com"));
+  check("signup with testMailbox redirects to verify notice", res.status === 302 && res.headers.get("location") === "/login?verify=1");
+  check("verification captured locally",testMailbox[0]?.to==="member2@hanyangdgtvina.com");
 
   const unverifiedRow = db.prepare("SELECT id, email_verified_at FROM techops_users WHERE username='member2@hanyangdgtvina.com'").get();
-  check("new signup is unverified when RESEND_API_KEY is set", unverifiedRow && !unverifiedRow.email_verified_at);
+  check("new signup is unverified when testMailbox is set", unverifiedRow && !unverifiedRow.email_verified_at);
 
   res = await worker.fetch(new Request("https://x/login", {
     method: "POST",
@@ -420,7 +415,7 @@ async function main() {
   check("login succeeds after email verification", res.status === 302 && res.headers.get("location") === "/daily-reports");
   const member2Cookie = extractCookie(res);
 
-  globalThis.fetch = realFetch;
+
 
   // 27) 관리자 전용 동적 필드와 일일업무 저장 흐름
   res = await worker.fetch(new Request("https://x/login", {
@@ -431,7 +426,7 @@ async function main() {
   const adminCookie2 = extractCookie(res);
   const adminHeaders2 = { cookie: `session=${adminCookie2}` };
 
-  db.prepare("UPDATE techops_users SET email_verified_at=NULL WHERE username='member2@hanyangdgtvina.com'").run();
+
   const memberApprovalRow = db.prepare("SELECT id FROM techops_users WHERE username='member2@hanyangdgtvina.com'").get();
   const memberAdminPage = await worker.fetch(new Request("https://x/admin/users", {
     headers: { cookie: `session=${member2Cookie}` },
@@ -440,6 +435,8 @@ async function main() {
     headers: { cookie: `session=${member2Cookie}` },
   }), env, {});
   check("member cannot access administration pages", memberAdminPage.status === 403 && memberFieldsPage.status === 403);
+  db.prepare("UPDATE techops_users SET email_verified_at=NULL WHERE username='member2@hanyangdgtvina.com'").run();
+  check("pending account cannot reuse a session", (await worker.fetch(new Request("https://x/admin/users", { headers: { cookie: "session=" + member2Cookie } }), env, {})).status === 302);
 
   res = await worker.fetch(new Request("https://x/admin/users", { headers: adminHeaders2 }), env, {});
   text = await res.text();
@@ -452,7 +449,7 @@ async function main() {
   check("user management marks pending accounts and shows role and status as badges",
     text.includes('<main class="daily-work-page users-page">')
       && text.includes('<table class="data-table user-table">')
-      && text.includes('<tr class="is-pending">')
+      && /<tr[^>]* class="is-pending">/.test(text)
       && text.includes('<span class="status-pill warn">대기중</span>')
       && text.includes('<button type="submit" class="small primary">'));
 
@@ -460,7 +457,7 @@ async function main() {
     method: "POST",
     headers: adminHeaders2,
   }), env, {});
-  const manuallyApprovedMember = db.prepare("SELECT email_verified_at FROM techops_users WHERE id=?").get(memberApprovalRow.id);
+  const manuallyApprovedMember = db.prepare("SELECT email_verified_at,blocked_at FROM techops_users WHERE id=?").get(memberApprovalRow.id);
   check("admin can manually approve a pending member",
     res.status === 302
       && res.headers.get("location") === "/admin/users"
@@ -556,10 +553,10 @@ async function main() {
     method: "POST",
     headers: adminHeaders2,
   }), env, {});
-  const revokedMember = db.prepare("SELECT email_verified_at FROM techops_users WHERE id=?").get(memberApprovalRow.id);
+  const revokedMember = db.prepare("SELECT email_verified_at,blocked_at FROM techops_users WHERE id=?").get(memberApprovalRow.id);
   const sessionsAfterRevoke = db.prepare("SELECT COUNT(*) as count FROM techops_sessions WHERE user_id=?").get(memberApprovalRow.id).count;
   check("admin can revoke a member's access and their session is terminated immediately",
-    res.status === 302 && res.headers.get("location") === "/admin/users" && !revokedMember.email_verified_at && sessionsAfterRevoke === 0);
+    res.status === 302 && res.headers.get("location") === "/admin/users" && !!revokedMember.blocked_at && !!revokedMember.email_verified_at && sessionsAfterRevoke === 0);
 
   res = await worker.fetch(new Request("https://x/login", {
     method: "POST",
@@ -567,7 +564,7 @@ async function main() {
     headers: allowedOfficeIpHeaders,
   }), env, {});
   text = await res.text();
-  check("revoked member cannot log back in until re-approved", res.status === 200 && text.includes("관리자 승인 또는 이메일 인증"));
+  check("revoked member cannot log back in until re-approved", res.status === 200 && text.includes("차단"));
 
   res = await worker.fetch(new Request("https://x/daily-items/new", {
     method: "POST",
@@ -748,7 +745,7 @@ async function main() {
   res = await fieldUpload(fieldCsv([["bad parent", "", "", "select", "10", "missing", "", "", ""]]), true);
   check("invalid settings references reject all writes", (await res.text()).includes("파일 오류") && !db.prepare("SELECT id FROM tech_daily_field WHERE label='bad parent'").get());
   res = await fieldUpload(fieldCsv([["상태", "", "", "select", "120", "", "CUSTOM", "100", ""]]), true);
-  check("CSV cannot add managed status choices", (await res.text()).includes("Managed status options"));
+  check("CSV cannot add managed status choices", (await res.text()).includes("시스템 관리 상태 옵션"));
   res = await fieldUpload(newSettings, true, { ...adminHeaders2, origin: "https://evil.example" });
   check("settings CSV rejects cross-origin writes", res.status === 403);
   res = await worker.fetch(new Request("https://x/daily-fields/export"), env, {});
@@ -964,7 +961,7 @@ async function main() {
     res.status === 400 && text.includes("ngày báo cáo hợp lệ"));
 
   // Administrator-only deletion: exercise real routes and FK cascades.
-  db.prepare("UPDATE techops_users SET email_verified_at=datetime('now') WHERE id=?").run(memberApprovalRow.id);
+  db.prepare("UPDATE techops_users SET blocked_at=NULL,email_verified_at=datetime('now') WHERE id=?").run(memberApprovalRow.id);
   res = await worker.fetch(new Request("https://x/login", {
     method: "POST", headers: allowedOfficeIpHeaders,
     body: new URLSearchParams({ username: "member2@hanyangdgtvina.com", password: temporaryPassword }),
@@ -1021,17 +1018,17 @@ async function main() {
   const standardStatusCount = db.prepare(
     "SELECT COUNT(*) count FROM tech_daily_field_option o JOIN tech_daily_field f ON f.id=o.field_id WHERE f.label='상태'"
   ).get().count;
-  check("admin applies the workbook-based daily report settings and clears old report history",
+  check("admin applies the workbook-based daily report settings and preserves old report history",
     historyBeforeStandard > 0 && res.status === 302
-      && db.prepare("SELECT COUNT(*) count FROM tech_daily_update").get().count === 0
-      && standardFields.slice(0, 5).map((field) => field.label).join(",") === "소속부서,업무구분,업무유형,중분류,소분류"
+      && db.prepare("SELECT COUNT(*) count FROM tech_daily_update").get().count === historyBeforeStandard
+      && DAILY_CLASSIFICATION_FIELDS.every(label => standardFields.some(f => f.label === label))
       && standardFields.find((field) => field.label === "파트넘버")?.input_type === "textarea"
-      && standardStatusCount === 0 && standardFields.some(field => field.label === "LOTID"));
+      && standardStatusCount > 0 && standardFields.some(field => field.label === "LOTID"));
 
   res = await worker.fetch(new Request("https://x/daily-fields", { headers: adminHeaders2 }), env, {});
   text = await res.text();
   check("settings page shows the standard daily report flow",
-    res.status === 200 && text.includes("일일보고 분류 기준") && text.includes("Product Info.") && text.includes("표준 설정 적용"));
+    res.status === 200 && text.includes("일일보고 분류 기준") && text.includes("제품 정보") && text.includes("표준 설정 적용"));
 
   res = await worker.fetch(new Request(`https://x/daily-items/${otherItemId}`, { headers: adminHeaders2 }), env, {});
   text = await res.text();
@@ -1051,6 +1048,7 @@ async function main() {
     headers: { "content-type": "application/x-www-form-urlencoded", ...adminHeaders2 },
   }), env, {});
   check("server rejects a classification combination that is absent from the workbook", res.status === 400);
+  db.prepare("UPDATE tech_daily_item SET part='Module' WHERE id=?").run(otherItemId);
 
   res = await worker.fetch(new Request(`https://x/daily-items/${otherItemId}/updates`, {
     method: "POST",
@@ -1154,6 +1152,10 @@ async function main() {
   check("failed first-report value rolls back the item, header and all earlier values",
     res.status === 500 && dailyCounts() === countsBeforeFailure);
   res = await combinedPost(combinedForm(), `/daily-items/${combinedItem.id}/updates`);
+  check("reject cross-department update before writing",res.status===400 && dailyCounts()===countsBeforeFailure);
+  const matching = combinedForm();
+  matching.set(`field_${standardFieldIds["소속부서"]}`,combinedItem.part);
+  res = await combinedPost(matching, `/daily-items/${combinedItem.id}/updates`);
   check("failed existing-item report leaves no empty header or partial values",
     res.status === 500 && dailyCounts() === countsBeforeFailure);
   db.exec("DROP TRIGGER fail_daily_value");
@@ -1523,7 +1525,7 @@ async function main() {
   res = await combinedPost(oversizedLot);
   check('invalid report LOTID is rejected before any writes', res.status === 400 && dailyCounts() === beforeInvalidLot);
   // Simulate definitions and a report from a production database upgraded in place.
-  const archivedFieldId = Number(db.prepare("INSERT INTO tech_daily_field(label,input_type,sort_order) VALUES('작업내용','textarea',100)").run().lastInsertRowid);
+  const archivedFieldId = db.prepare("SELECT id FROM tech_daily_field WHERE field_code='work_details'").get().id;
   const archivedUpdateId = db.prepare('SELECT id FROM tech_daily_update WHERE item_id=?').get(lotItemId).id;
   db.prepare("INSERT INTO tech_daily_update_value(update_id,field_id,value,value_en,value_vi) VALUES(?,?,'보존할 과거 이력','Historical work','Lịch sử')").run(archivedUpdateId, archivedFieldId);
   const beforeMigration = dailyCounts();

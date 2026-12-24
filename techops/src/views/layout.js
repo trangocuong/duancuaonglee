@@ -31,7 +31,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
   const taskMenuLabels = L.taskMenuLabels;
   const legacyTaskLabel = L.legacyTaskLabel;
   const taskSubNav = activeNav === "tasks" ? `<div class="sidebar-subnav">
-    ${Object.entries(taskMenuLabels).filter(([key]) => key !== "users" || user?.role === "admin").map(([key,label]) => `<a href="/tasks?section=${key}" class="${activeSubNav === key ? "active" : ""}">${escapeHtml(label)}</a>`).join("")}
+    ${Object.entries(taskMenuLabels).filter(([key]) => key !== "users").map(([key,label]) => `<a href="/tasks?section=${key}" class="${activeSubNav === key ? "active" : ""}">${escapeHtml(label)}</a>`).join("")}
     <a href="/tasks/legacy" class="sidebar-subnav-legacy ${activeSubNav === "legacy" ? "active" : ""}">${escapeHtml(legacyTaskLabel)}</a>
   </div>` : "";
   return `<!doctype html>
@@ -308,7 +308,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
 .daily-overview.is-done::before { background:#10b981; }
 .daily-overview-head { align-items:flex-start; gap:6px 16px; }
 .daily-overview-head > div { flex:1; min-width:180px; }
-.daily-overview-head > .daily-overview-meta { flex:0 0 auto; min-width:0; display:flex; align-items:center; gap:10px; }
+.daily-overview-head > .daily-overview-meta { flex:0 1 auto; flex-wrap:wrap; max-width:100%; min-width:0; display:flex; align-items:center; gap:10px; }
 .daily-overview h4 { font-size:16px; margin-top:3px; }
 .daily-overview h4 a { color:var(--heading); }
 .daily-overview h4 a:hover { color:var(--link); }
@@ -416,6 +416,10 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
 .user-name { display:inline-flex; align-items:center; gap:8px; font-weight:600; color:var(--heading); }
 .user-avatar { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:28px; height:28px; border-radius:50%; background:var(--accent-soft); color:var(--accent-soft-text); font-size:12px; font-weight:700; }
 .user-avatar.is-admin { background:var(--accent); color:#fff; }
+.user-table tr[hidden] { display:none!important; }
+.user-table tr:target > td { background:var(--accent-soft); }
+.eval-access { display:flex; align-items:center; gap:6px; margin:0; }
+.eval-access select { min-width:130px; padding:6px; }
 .user-table tr.is-pending > td { background:var(--warn-soft); }
 .user-table tr.is-pending > td:first-child { box-shadow:inset 3px 0 0 #f59e0b; }
 .user-table td.muted { white-space:nowrap; }
@@ -470,7 +474,12 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
 .lot-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 10px; padding-top:12px; border-top:1px solid var(--border); }
 .lot-actions form { margin:0; }
 .lot-pending > p { margin-top:0; }
-@media (max-width:680px) {
+@media (max-width:1280px) {
+  .daily-work-page .user-table { display:block; min-width:0; width:100%; }
+  .user-table tr:target { outline:2px solid var(--accent); }
+  .user-table td:nth-child(6) { grid-column:1 / -1; }
+  .eval-access { max-width:100%; }
+  .eval-access select { width:auto; min-width:0; }
   .user-table thead { display:none; }
   .user-table tbody { display:grid; gap:8px; padding:10px; }
   .user-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px 10px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
@@ -480,6 +489,13 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
   .user-table td:nth-child(2) { grid-column:1 / -1; order:-1; }
   .user-table td:nth-child(2)::before { display:none; }
   .user-table td:nth-child(1), .user-table td.user-actions-cell, .user-table td[colspan] { grid-column:1 / -1; width:auto; }
+}
+@media (min-width:960px) and (max-width:1280px) {
+  .user-table tr { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 14px; }
+  .user-table td:nth-child(1) { grid-column:1 / 3; }
+  .user-table td:nth-child(2) { grid-column:1 / 3; }
+  .user-table td:nth-child(3) { grid-column:3; grid-row:1; }
+  .user-table td:nth-child(6) { grid-column:2 / 4; }
 }
 @media (max-width:680px) {
   .daily-filter input[type="text"] { width:100%; min-width:0; }
@@ -511,6 +527,17 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
   .daily-count::after { content:")"; }
 }
 @media print { .daily-technical > .report-table-wrap, .report-table details > pre { display:block !important; } .daily-technical::details-content, .report-table details::details-content { content-visibility:visible; display:block; } }
+  .shell.nav-hidden { --sidebar-w:0px }
+  .shell.nav-hidden .sidebar { display:none }
+  .account-menu summary { cursor:pointer; color:var(--accent); padding:6px }
+  .account-menu .user-account-actions { flex-wrap:wrap; gap:6px; padding:6px }
+  #field-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 }
+  #field-tabs a { padding:8px 12px; border-radius:8px }
+  #field-tabs [aria-current=page] { background:var(--accent-soft); color:var(--accent-soft-text); font-weight:600 }
+  #field-tabs ~ .card[hidden] { display:none }
+  .ops-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere }
+  .daily-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; margin-bottom:12px }
+  .daily-stats strong { display:block; font-size:24px; color:var(--accent) }
 </style>
 </head><body>
 <div class="shell">
@@ -522,16 +549,34 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
       ${taskSubNav}
       ${navItem("/full-analysis-reports", "full-analysis", L.navFullAnalysis, '<path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V7"/>')}
       ${navItem("/master", "master-data", L.navMasterData, '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>')}
+      ${navItem("/ops","ops",L.ops+(user.pending_count ? " ("+user.pending_count+")" : ""),'<path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/>')}
       ${user.role === "admin" ? navItem("/admin/users", "users", L.navUserApprovals, '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>') : ""}
     </nav>` : `<div style="flex:1;"></div>`}
     <div class="site-version"><a href="/api/version" title="${escapeHtml(versionLabels[0])}">${escapeHtml(versionLabels[0])} · v${escapeHtml(appPackage.version)}<br><span id="deployment-id">${escapeHtml(versionLabels[1])}</span></a></div>
   </aside>
   <main class="${escapeHtml(mainClass)}"><div class="page-tools no-print"><span class="lang-switcher" style="display:none;">${langSwitcher(lang)}</span>
       ${user ? `
+      <button type="button" class="small" id="nav-toggle" aria-label="${escapeHtml(L.toggleNav)}" title="${escapeHtml(L.toggleNav)}" aria-expanded="true">☰</button>
+      <script>
+      (function(){
+        const button = document.getElementById("nav-toggle");
+        const shell = button.closest(".shell");
+        function toggle(hidden){
+          shell.classList.toggle("nav-hidden", hidden);
+          button.setAttribute("aria-expanded", String(!hidden));
+        }
+        try { toggle(localStorage.getItem("techops.navHidden") === "1"); } catch {}
+        button.addEventListener("click", function(){
+          const hidden = !shell.classList.contains("nav-hidden");
+          toggle(hidden);
+          try { localStorage.setItem("techops.navHidden", hidden ? "1" : "0"); } catch {}
+        });
+      })();
+      </script>
       <div class="user-menu-container">
         <button type="button" class="user-menu-btn" onclick="toggleUserDropdown(event)">
           <span class="user-menu-avatar">${escapeHtml((user.display_name || "U").charAt(0).toUpperCase())}</span>
-          <span class="account-info">${escapeHtml(user.display_name)} (${escapeHtml(L.roleLabels[user.role] || user.role)})</span>
+          <span class="account-info">${escapeHtml(user.display_name)} (${escapeHtml(user.is_lead ? L.lead : L.roleLabels[user.role] || user.role)})</span>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
         </button>
 
@@ -540,7 +585,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
             <div class="user-popover-avatar">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             </div>
-            <div class="user-popover-name">${escapeHtml(user.display_name)} <span class="user-popover-role">${escapeHtml(L.roleLabels[user.role] || user.role)}</span></div>
+            <div class="user-popover-name">${escapeHtml(user.display_name)} <span class="user-popover-role">${escapeHtml(user.is_lead ? L.lead : L.roleLabels[user.role] || user.role)}</span></div>
             <div class="user-popover-email">${escapeHtml(user.username)}</div>
           </div>
 
@@ -555,9 +600,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
               <span>${escapeHtml(L.language)}</span>
             </div>
             <div class="user-lang-chips">
-              <a href="/lang/ko" class="lang-chip ${lang === 'ko' ? 'active' : ''}">한국어</a>
-              <a href="/lang/en" class="lang-chip ${lang === 'en' ? 'active' : ''}">English</a>
-              <a href="/lang/vi" class="lang-chip ${lang === 'vi' ? 'active' : ''}">Tiếng Việt</a>
+              ${LANGS.map(code => `<a href="/lang/${code}" class="lang-chip ${lang === code ? 'active' : ''}">${LANG_NAMES[code]}</a>`).join("")}
             </div>
 
             <div class="popover-divider"></div>
@@ -584,7 +627,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
     </div>
     <form id="changePasswordForm" onsubmit="submitChangePassword(event)">
       <div id="changePassMsg" class="modal-msg" style="display:none;"></div>
-      <label>${escapeHtml(L.currentPasswordLabel || "Current Password")}</label>
+      <label>${escapeHtml(L.currentPasswordLabel)}</label>
       <input type="password" name="current_password" required placeholder="••••••••" autocomplete="current-password">
       <label>${escapeHtml(L.newPasswordMin8)}</label>
       <input type="password" name="new_password" required minlength="8" placeholder="••••••••" autocomplete="new-password">
@@ -631,17 +674,17 @@ async function submitChangePassword(e){
     var data=await res.json();
     if(res.ok){
       msg.className='modal-msg is-ok';
-      msg.textContent=data.message||'OK';
+      msg.textContent=data.message||${JSON.stringify(L.passwordChangedSuccess)};
       msg.style.display='block';
       setTimeout(closeChangePasswordModal,1500);
     }else{
       msg.className='modal-msg is-bad';
-      msg.textContent=data.error||'Error';
+      msg.textContent=data.error||${JSON.stringify(L.internalServerError)};
       msg.style.display='block';
     }
   }catch(err){
     msg.className='modal-msg is-bad';
-    msg.textContent='Network error';
+    msg.textContent=${JSON.stringify(L.lanError)};
     msg.style.display='block';
   }
 }
@@ -650,6 +693,116 @@ fetch('/api/version', {cache:'no-store'}).then(function(r){if(!r.ok) throw new E
   if(el && v.deploymentId){el.textContent=v.deploymentId.slice(0,8); el.parentElement.title=v.deploymentId+(v.createdAt ? ' · '+v.createdAt : '');}
 }).catch(function(){});
 </script>
+${user ? `<script>
+(function(){
+  const ops=document.querySelector('a[href="/ops"] span');
+  if(ops && window.EventSource) {
+    let count=${Number(user.pending_count||0)}, events;
+    function listen(){
+      if(events || document.hidden) return;
+      events=new EventSource("/api/ops/events");
+      events.onmessage=function(event){
+        const n=JSON.parse(event.data).pending;
+        ops.textContent=${JSON.stringify(L.ops)}+(n?" ("+n+")":"");
+        if(n!==count) {
+          let notice=document.getElementById("ops-notice");
+          if(!notice) {
+            notice=document.createElement("a");
+            notice.id="ops-notice";
+            notice.href="/ops";
+            notice.className="card no-print";
+            notice.setAttribute("role","status");
+            notice.style.display="block";
+            document.querySelector("main").prepend(notice);
+          }
+          notice.textContent=${JSON.stringify(L.opsChanged)};
+        }
+        count=n;
+      };
+      events.addEventListener("expired",function(){stop();location.replace("/login");});
+    }
+    function stop(){if(events) events.close(); events=null;}
+    document.addEventListener("visibilitychange",()=>document.hidden?stop():listen());
+    window.addEventListener("pagehide",stop);
+    window.addEventListener("pageshow",listen);
+    listen();
+  }
+  const prefix="techops."+${Number(user.id)}+".";
+  let dirty=false;
+  const forms=Array.from(document.forms);
+  const filter=document.querySelector("form.daily-filter[action='/daily-reports']");
+  try {
+    if(filter) {
+      if(!location.search) {
+        const saved=new URLSearchParams(localStorage.getItem(prefix+"filter")||"");
+        const params=new URLSearchParams();
+        if(["SSD","Module"].includes(saved.get("part"))) params.set("part",saved.get("part"));
+        if(saved.get("mine")==="1") params.set("mine","1");
+        if(params.size) location.replace(location.pathname+"?"+params);
+      }
+      filter.addEventListener("submit",function(){
+        const saved=new URLSearchParams(new FormData(filter));
+        saved.delete("date");
+        try {localStorage.setItem(prefix+"filter",saved.toString());} catch {}
+      });
+    }
+    const pending=sessionStorage.getItem(prefix+"pending");
+    if(pending && /^\\/daily-items\\/\\d+$/.test(location.pathname) && !location.search){
+      sessionStorage.removeItem(pending);
+      sessionStorage.removeItem(prefix+"pending");
+    }
+  } catch {}
+  forms.forEach(function(form){
+    if(form.method!=="post") return;
+    const path=new URL(form.action).pathname;
+    if(path==="/logout") form.addEventListener("submit",function(){
+      try { for(const k of Object.keys(sessionStorage)) if(k.startsWith(prefix)) sessionStorage.removeItem(k); } catch {}
+    });
+    const report=path==="/daily-items/new" || /^\\/daily-items\\/\\d+\\/updates(\\/\\d+\\/edit)?$/.test(path);
+    const key=prefix+path;
+    if(report) {
+      const token=document.createElement("input");
+      token.type="hidden"; token.name="submission";
+      token.value=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      form.append(token);
+      const controls=Array.from(form.elements).filter(el=>el.name && !el.readOnly && el.type!=="hidden" && el.type!=="submit");
+      const restore=function(){
+        try {
+          const raw=sessionStorage.getItem(key);
+          if(!raw) return;
+          if(!confirm(${JSON.stringify(L.draft)})){sessionStorage.removeItem(key);return;}
+          const data=JSON.parse(raw);
+          for(const el of controls) if(Object.hasOwn(data,el.name)){
+            el.value=data[el.name]; el.dispatchEvent(new Event("change",{bubbles:true}));
+          }
+          dirty=true;
+        } catch {}
+      };
+      const dialog=form.closest("dialog");
+      if(dialog) {
+        const observer=new MutationObserver(function(){
+          if(dialog.open){observer.disconnect();restore();}
+        });
+        observer.observe(dialog,{attributes:true,attributeFilter:["open"]});
+      } else restore();
+      form.addEventListener("input",function(){
+        dirty=true;
+        try { sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(controls.map(el=>[el.name,el.value])))); } catch {}
+      });
+    }
+    if(path.startsWith("/daily-fields")) form.addEventListener("input",()=>{dirty=true;});
+    form.addEventListener("submit",function(event){
+      if(event.defaultPrevented) return;
+      if(form.dataset.sending){event.preventDefault();return;}
+      form.dataset.sending="1";
+      if(report) try {sessionStorage.setItem(prefix+"pending",key);} catch {}
+      dirty=false;
+    });
+  });
+  window.addEventListener("pageshow",()=>forms.forEach(form=>delete form.dataset.sending));
+  window.addEventListener("beforeunload",function(event){if(dirty){event.preventDefault();event.returnValue="";}});
+})();
+</script>` : ""}
 </body></html>`;
 }
 
@@ -666,7 +819,7 @@ export function dailyWorkSubtabs(L, active, user) {
 }
 
 export function pageMenuPlaceholder(request, user, page) {
-  const lang = getLang(request);
+  const lang = getLang(request, user);
   const L = t(lang);
   const isFullAnalysis = page === "full-analysis";
   const title = isFullAnalysis ? L.navFullAnalysis : L.navMasterData;

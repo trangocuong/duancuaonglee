@@ -1,4 +1,4 @@
-import { drizzle } from 'drizzle-orm/d1';
+import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import * as schema from './schema';
 
 type Context = { env: { DB: any }; user: { id: number; username: string; display_name: string; role: string } };
@@ -10,4 +10,16 @@ export function getContext(request: Request) {
   if (!context) throw new Error('평가 요청에 인증 컨텍스트가 없습니다.');
   return context;
 }
-export function getDb(request: Request) { return drizzle(getContext(request).env.DB, { schema }); }
+// Drizzle calls the same in-process SQLite connection as the daily and master modules.
+export function getDb(request: Request) {
+  const { DB } = getContext(request).env;
+  return drizzle(async (sql, params, method) => {
+    const statement = DB.prepare(sql).bind(...params);
+    if (method === "run") {
+      const result = await statement.run();
+      return { rows: [], changes: result.meta.changes, lastInsertRowid: result.meta.last_row_id };
+    }
+    const rows = await statement.raw();
+    return { rows: method === "get" ? rows[0] : rows };
+  }, { schema });
+}

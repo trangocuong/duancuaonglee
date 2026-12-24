@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS techops_users (
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
   part TEXT CHECK (part IN ('SSD', 'Module')),
   email_verified_at TEXT,
+  blocked_at TEXT,
   preferred_lang TEXT DEFAULT 'ko',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -107,6 +108,8 @@ CREATE TABLE IF NOT EXISTS tech_daily_item (
   category TEXT,
   title TEXT NOT NULL,
   owner TEXT,
+  owner_user_id INTEGER REFERENCES techops_users(id) ON DELETE SET NULL,
+  co_owner_user_id INTEGER REFERENCES techops_users(id) ON DELETE SET NULL,
   created_by INTEGER REFERENCES techops_users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   closed_at TEXT
@@ -137,6 +140,7 @@ CREATE INDEX IF NOT EXISTS idx_tech_daily_update_date ON tech_daily_update(repor
 -- resolveFieldLabel). 이 필드는 tech_task 같은 고정 화면 문구(I18N)와 달리 관리자가 그때그때
 -- 자유롭게 짓는 이름이라 I18N 객체로는 다국어 처리를 할 수 없어서 이렇게 별도 컬럼을 둠.
 CREATE TABLE IF NOT EXISTS tech_daily_field (
+  field_code TEXT,
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   label TEXT NOT NULL,
   label_en TEXT,
@@ -150,6 +154,95 @@ CREATE TABLE IF NOT EXISTS tech_daily_field (
   card_position TEXT NOT NULL DEFAULT 'body' CHECK (card_position IN ('badge','highlight','body','hidden')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Only match names when assigning an initial code. Renaming keeps the code.
+CREATE TABLE IF NOT EXISTS tech_daily_field_alias (alias TEXT PRIMARY KEY, code TEXT NOT NULL);
+INSERT OR IGNORE INTO tech_daily_field_alias(alias,code) VALUES
+  ('소속부서','department'),
+  ('분류','category'),
+  ('제품','product'),
+  ('업무구분','work_category'),
+  ('작업내용','work_details'),
+  ('진행중인 공정','process'),
+  ('파트넘버','part_number'),
+  ('랏넘버','lot_number'),
+  ('수량','quantity'),
+  ('양품 수량','good_quantity'),
+  ('불량 수량','defect_quantity'),
+  ('수율','yield_rate'),
+  ('진행률','progress'),
+  ('상태','status'),
+  ('이슈/조치내용','issue_action'),
+  ('다음 계획','next_plan'),
+  ('비고','remark'),
+  ('업무유형','work_type'),
+  ('중분류','subcategory'),
+  ('소분류','detail_category'),
+  ('추가입력','additional_input'),
+  ('LOTID','lot_id'),
+  ('LOT Status','lot_status'),
+  ('양품/불량 수량','combined_quantity'),
+  ('이슈 및 조치내용','issue_action'),
+  ('이슈·조치내용','issue_action'),
+  ('양품','good_quantity'),
+  ('불량','defect_quantity'),
+  ('양품·불량 수량','combined_quantity'),
+  ('부서','department'),
+  ('Part','department'),
+  ('Department','department'),
+  ('Bộ phận','department'),
+  ('Category','category'),
+  ('Phân loại','category'),
+  ('Product','product'),
+  ('Sản phẩm','product'),
+  ('Work Category','work_category'),
+  ('Phân loại công việc','work_category'),
+  ('Work Details','work_details'),
+  ('Nội dung công việc','work_details'),
+  ('Current Process','process'),
+  ('Công đoạn đang thực hiện','process'),
+  ('Part Number','part_number'),
+  ('Part No','part_number'),
+  ('Part No.','part_number'),
+  ('P/N','part_number'),
+  ('Mã linh kiện','part_number'),
+  ('Lot Number','lot_number'),
+  ('Số lot','lot_number'),
+  ('Quantity','quantity'),
+  ('Số lượng','quantity'),
+  ('Good Quantity','good_quantity'),
+  ('Số lượng đạt','good_quantity'),
+  ('Defect Quantity','defect_quantity'),
+  ('Số lượng lỗi','defect_quantity'),
+  ('Yield','yield_rate'),
+  ('Tỷ lệ đạt','yield_rate'),
+  ('Progress','progress'),
+  ('Tiến độ','progress'),
+  ('Status','status'),
+  ('Trạng thái','status'),
+  ('Issue / Action','issue_action'),
+  ('Sự cố / Biện pháp','issue_action'),
+  ('Next Plan','next_plan'),
+  ('Kế hoạch tiếp theo','next_plan'),
+  ('Remark','remark'),
+  ('Ghi chú','remark'),
+  ('Work Type','work_type'),
+  ('Loại công việc','work_type'),
+  ('Subcategory','subcategory'),
+  ('Phân loại phụ','subcategory'),
+  ('Detail Category','detail_category'),
+  ('Phân loại chi tiết','detail_category'),
+  ('Additional Input','additional_input'),
+  ('Thông tin bổ sung','additional_input');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_field_code ON tech_daily_field(field_code);
+CREATE TRIGGER IF NOT EXISTS daily_assign_field_code AFTER INSERT ON tech_daily_field
+WHEN NEW.field_code IS NULL
+BEGIN
+  UPDATE tech_daily_field SET field_code = COALESCE((
+    SELECT code FROM tech_daily_field_alias a WHERE a.alias=NEW.label
+    AND NOT EXISTS (SELECT 1 FROM tech_daily_field f WHERE f.field_code=a.code)
+  ), 'custom_' || lower(hex(randomblob(16)))) WHERE id=NEW.id;
+END;
 
 -- input_type='select' 인 필드의 선택지 목록.
 -- parent_option_id 는 이 필드가 depends_on_field_id 를 가질 때만 쓰이며, 상위 필드의
@@ -200,92 +293,92 @@ CREATE TABLE IF NOT EXISTS tech_translation_cache (
 -- 제조기술 일일보고 표준 필드. 엔지니어/통역은 베트남어 UI에서 입력하고 관리자는 같은
 -- 데이터를 한국어로 조회한다. 이미 존재하는 필드는 건너뛰므로 운영 DB에도 재실행 가능하다.
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order, is_required, show_in_card, field_scope, card_position)
-  SELECT '소속부서', 'Department', 'Bộ phận', 'select', 1, 1, 1, 'item', 'badge' WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label IN ('소속부서', 'Bộ phận'));
+  SELECT '소속부서', 'Department', 'Bộ phận', 'select', 1, 1, 1, 'item', 'badge' WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code='department');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order, is_required, show_in_card, field_scope, card_position)
-  SELECT '분류', 'Category', 'Phân loại', 'select', 2, 1, 1, 'item', 'badge' WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label IN ('분류', 'Category') AND field_scope = 'item');
+  SELECT '분류', 'Category', 'Phân loại', 'select', 2, 1, 1, 'item', 'badge' WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code='category');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '제품', 'Product', 'Sản phẩm', 'select', 10 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '제품');
+  SELECT '제품', 'Product', 'Sản phẩm', 'select', 10 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'product');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '업무구분', 'Work Category', 'Phân loại công việc', 'select', 20 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '업무구분');
+  SELECT '업무구분', 'Work Category', 'Phân loại công việc', 'select', 20 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'work_category');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '작업내용', 'Work Details', 'Nội dung công việc', 'textarea', 30 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '작업내용');
+  SELECT '작업내용', 'Work Details', 'Nội dung công việc', 'textarea', 30 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'work_details');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '진행중인 공정', 'Current Process', 'Công đoạn đang thực hiện', 'text', 40 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '진행중인 공정');
+  SELECT '진행중인 공정', 'Current Process', 'Công đoạn đang thực hiện', 'text', 40 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'process');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '파트넘버', 'Part Number', 'Mã linh kiện', 'text', 50 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '파트넘버');
+  SELECT '파트넘버', 'Part Number', 'Mã linh kiện', 'text', 50 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'part_number');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '랏넘버', 'Lot Number', 'Số lot', 'text', 60 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '랏넘버');
+  SELECT '랏넘버', 'Lot Number', 'Số lot', 'text', 60 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'lot_number');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '수량', 'Quantity', 'Số lượng', 'text', 70 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '수량');
+  SELECT '수량', 'Quantity', 'Số lượng', 'text', 70 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'quantity');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '양품 수량', 'Good Quantity', 'Số lượng đạt', 'text', 80 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '양품 수량');
+  SELECT '양품 수량', 'Good Quantity', 'Số lượng đạt', 'text', 80 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'good_quantity');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '불량 수량', 'Defect Quantity', 'Số lượng lỗi', 'text', 90 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '불량 수량');
+  SELECT '불량 수량', 'Defect Quantity', 'Số lượng lỗi', 'text', 90 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'defect_quantity');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '수율', 'Yield', 'Tỷ lệ đạt', 'text', 100 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '수율');
+  SELECT '수율', 'Yield', 'Tỷ lệ đạt', 'text', 100 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'yield_rate');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '진행률', 'Progress', 'Tiến độ', 'text', 110 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '진행률');
+  SELECT '진행률', 'Progress', 'Tiến độ', 'text', 110 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'progress');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '상태', 'Status', 'Trạng thái', 'select', 120 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '상태');
+  SELECT '상태', 'Status', 'Trạng thái', 'select', 120 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'status');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '이슈/조치내용', 'Issue / Action', 'Sự cố / Biện pháp', 'textarea', 130 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '이슈/조치내용');
+  SELECT '이슈/조치내용', 'Issue / Action', 'Sự cố / Biện pháp', 'textarea', 130 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'issue_action');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '다음 계획', 'Next Plan', 'Kế hoạch tiếp theo', 'textarea', 140 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '다음 계획');
+  SELECT '다음 계획', 'Next Plan', 'Kế hoạch tiếp theo', 'textarea', 140 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'next_plan');
 INSERT INTO tech_daily_field (label, label_en, label_vi, input_type, sort_order)
-  SELECT '비고', 'Remark', 'Ghi chú', 'textarea', 150 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE label = '비고');
+  SELECT '비고', 'Remark', 'Ghi chú', 'textarea', 150 WHERE NOT EXISTS (SELECT 1 FROM tech_daily_field WHERE field_code = 'remark');
 
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'SSD', 10 FROM tech_daily_field f WHERE f.label IN ('소속부서', 'Bộ phận')
+  SELECT id, 'SSD', 10 FROM tech_daily_field f WHERE f.field_code='department'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'SSD');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'Module', 20 FROM tech_daily_field f WHERE f.label IN ('소속부서', 'Bộ phận')
+  SELECT id, 'Module', 20 FROM tech_daily_field f WHERE f.field_code='department'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'Module');
 
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '평가', 10 FROM tech_daily_field f WHERE f.label IN ('분류', 'Phân loại') AND f.field_scope = 'item'
+  SELECT id, '평가', 10 FROM tech_daily_field f WHERE f.field_code='category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '평가');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '불량분석', 20 FROM tech_daily_field f WHERE f.label IN ('분류', 'Phân loại') AND f.field_scope = 'item'
+  SELECT id, '불량분석', 20 FROM tech_daily_field f WHERE f.field_code='category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '불량분석');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '이슈대응', 30 FROM tech_daily_field f WHERE f.label IN ('분류', 'Phân loại') AND f.field_scope = 'item'
+  SELECT id, '이슈대응', 30 FROM tech_daily_field f WHERE f.field_code='category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '이슈대응');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '설비점검 모니터링', 40 FROM tech_daily_field f WHERE f.label IN ('분류', 'Phân loại') AND f.field_scope = 'item'
+  SELECT id, '설비점검 모니터링', 40 FROM tech_daily_field f WHERE f.field_code='category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '설비점검 모니터링');
 
 -- 업무구분은 기존 한국어 기준값을 유지하지만, 상태는 언어와 무관한 영문 코드를 DB
 -- 기준값으로 저장하고 worker.js에서 화면 언어에 맞게 표시한다.
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '평가', 10 FROM tech_daily_field f WHERE f.label = '업무구분'
+  SELECT id, '평가', 10 FROM tech_daily_field f WHERE f.field_code='work_category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '평가');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '불량분석', 20 FROM tech_daily_field f WHERE f.label = '업무구분'
+  SELECT id, '불량분석', 20 FROM tech_daily_field f WHERE f.field_code='work_category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '불량분석');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '이슈대응', 30 FROM tech_daily_field f WHERE f.label = '업무구분'
+  SELECT id, '이슈대응', 30 FROM tech_daily_field f WHERE f.field_code='work_category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '이슈대응');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, '설비점검 모니터링', 40 FROM tech_daily_field f WHERE f.label = '업무구분'
+  SELECT id, '설비점검 모니터링', 40 FROM tech_daily_field f WHERE f.field_code='work_category'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = '설비점검 모니터링');
 
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'WAITING', 10 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'WAITING', 10 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'WAITING');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'IN_PROGRESS', 20 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'IN_PROGRESS', 20 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'IN_PROGRESS');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'DELAYED', 30 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'DELAYED', 30 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'DELAYED');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'ISSUE', 40 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'ISSUE', 40 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'ISSUE');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'ON_HOLD', 45 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'ON_HOLD', 45 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'ON_HOLD');
 INSERT INTO tech_daily_field_option (field_id, value, sort_order)
-  SELECT id, 'COMPLETED', 50 FROM tech_daily_field f WHERE f.label = '상태'
+  SELECT id, 'COMPLETED', 50 FROM tech_daily_field f WHERE f.field_code='status'
     AND NOT EXISTS (SELECT 1 FROM tech_daily_field_option o WHERE o.field_id = f.id AND o.value = 'COMPLETED');
 
 CREATE TABLE IF NOT EXISTS tech_report_log (
@@ -431,5 +524,57 @@ CREATE TABLE IF NOT EXISTS tech_lot_info (
 );
 INSERT INTO tech_daily_field(label,label_en,label_vi,input_type,sort_order)
 SELECT 'LOTID','LOTID','LOTID','textarea',80
-WHERE NOT EXISTS(SELECT 1 FROM tech_daily_field WHERE label='LOTID')
-AND (SELECT COUNT(DISTINCT label) FROM tech_daily_field WHERE label IN ('소속부서','업무구분','업무유형','중분류','소분류'))=5;
+WHERE NOT EXISTS(SELECT 1 FROM tech_daily_field WHERE field_code='lot_id')
+AND (SELECT COUNT(DISTINCT field_code) FROM tech_daily_field WHERE field_code IN ('department','work_category','work_type','subcategory','detail_category'))=5;
+
+-- Site accounts own optional Evaluation permissions.
+CREATE TABLE IF NOT EXISTS tech_eval_permissions (user_id INTEGER PRIMARY KEY REFERENCES techops_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('editor','viewer')), status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','pending','rejected')), approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+CREATE TABLE IF NOT EXISTS tech_daily_item_fixed (
+  item_id INTEGER NOT NULL REFERENCES tech_daily_item(id) ON DELETE CASCADE,
+  field_id INTEGER NOT NULL REFERENCES tech_daily_field(id) ON DELETE CASCADE,
+  value TEXT NOT NULL, value_en TEXT, value_vi TEXT,
+  PRIMARY KEY(item_id,field_id)
+);
+
+CREATE TABLE IF NOT EXISTS tech_activity (
+ id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS tech_trash (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, update_id INTEGER, title TEXT NOT NULL,
+ actor TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS tech_requests (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, update_id INTEGER NOT NULL,
+ requester INTEGER REFERENCES techops_users(id) ON DELETE SET NULL, title TEXT NOT NULL, reason TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_report ON tech_requests(update_id) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS tech_leads (
+ user_id INTEGER PRIMARY KEY REFERENCES techops_users(id) ON DELETE CASCADE, part TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tech_field_versions (
+ id INTEGER PRIMARY KEY, field_id INTEGER, code TEXT, label TEXT, label_en TEXT, label_vi TEXT, input_type TEXT,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER IF NOT EXISTS track_field_changes BEFORE UPDATE ON tech_daily_field
+WHEN OLD.label IS NOT NEW.label OR OLD.label_en IS NOT NEW.label_en OR OLD.label_vi IS NOT NEW.label_vi OR OLD.input_type IS NOT NEW.input_type
+BEGIN
+ INSERT INTO tech_field_versions(field_id,code,label,label_en,label_vi,input_type)
+ VALUES (OLD.id,OLD.field_code,OLD.label,OLD.label_en,OLD.label_vi,OLD.input_type);
+END;
+CREATE TABLE IF NOT EXISTS tech_submissions (
+ token TEXT PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_report_latest ON tech_daily_update(item_id,report_date DESC,id DESC);
+CREATE TRIGGER IF NOT EXISTS clear_lead AFTER UPDATE OF part,role ON techops_users
+WHEN NEW.part IS NOT OLD.part OR NEW.role IS NOT OLD.role
+BEGIN
+ DELETE FROM tech_leads WHERE user_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS guard_open_item BEFORE INSERT ON tech_daily_update
+WHEN NEW.id=-1 AND EXISTS(SELECT 1 FROM tech_daily_item WHERE id=NEW.item_id AND closed_at IS NOT NULL)
+BEGIN
+ SELECT RAISE(ABORT,'closed daily item');
+END;

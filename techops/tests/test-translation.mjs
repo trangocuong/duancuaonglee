@@ -9,6 +9,7 @@ export async function testTranslationEfficiency({ check, makeEnv }) {
     db.exec(`
       INSERT INTO techops_users (username,password_hash,password_salt,display_name,role)
         VALUES ('audit@example.test','unused','unused','Audit User','admin');
+      UPDATE techops_users SET email_verified_at=datetime('now') WHERE id=1;
       INSERT INTO techops_sessions (id,user_id,expires_at) VALUES ('audit-session',1,'2099-01-01 00:00:00');
       DELETE FROM tech_daily_field_option;
       DELETE FROM tech_daily_field;

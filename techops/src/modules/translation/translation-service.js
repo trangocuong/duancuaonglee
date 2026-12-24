@@ -1,5 +1,5 @@
 /**
- * Translation Service — Language detection, Cloudflare Workers AI translation, D1 cache, and display mapping
+ * Translation Service — Language detection, local dictionary, SQLite cache, and display mapping
  */
 
 import {
@@ -23,7 +23,7 @@ export function resolveStandardOptionValue(value, lang) {
   return translated && translated[lang] ? translated[lang] : value;
 }
 
-export const AI_TRANSLATE_MODEL = "@cf/meta/m2m100-1.2b";
+
 
 // 한국어/영어/베트남어 중 아무 언어로나 입력해도 어떤 언어인지 스스로 판별한다. 한글과
 // 베트남어 전용 문자는 문자 범위로 확정하고, 성조부호를 생략한 베트남어는 자주 쓰는 업무
@@ -54,9 +54,9 @@ export function detectTextLanguage(text) {
 // Workers AI로 text를 sourceLangCode에서 targetLangCode로 번역한다. 실패해도(모델 오류,
 // AI 바인딩 없음 등) 조용히 null을 반환 — 호출부가 원문으로 폴백하는 걸 책임짐.
 export async function translateText(env, text, sourceLangCode, targetLangCode) {
-  if (!env.AI || !text) return null;
+  if (env.LAN_MODE || !env.AI || !text) return null;
   try {
-    const result = await env.AI.run(AI_TRANSLATE_MODEL, {
+    const result = await env.AI.run("test", {
       text,
       source_lang: sourceLangCode,
       target_lang: targetLangCode,

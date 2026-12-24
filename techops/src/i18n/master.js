@@ -3,6 +3,9 @@
  */
 
 export const MASTER_DICTIONARY = {
+  ssdDescription: { ko: "SSD 완제품 기준정보 (모델/Density/Controller/NAND/PN)", en: "SSD specifications (model, density, controller, NAND, PN)", vi: "Thông số SSD (model, mật độ, bộ điều khiển, NAND, PN)" },
+  processDescription: { ko: "모델별 ARTS / AGING PROCESS ID 기준정보", en: "ARTS / AGING process IDs by model", vi: "Mã công đoạn ARTS / AGING theo model" },
+  dmDescription: { ko: "DRAM 모듈 기준 P/N별 제품구분 (Gen / IC Ver / Speed / Density)", en: "DRAM modules by part number (generation, IC version, speed, density)", vi: "Phân loại mô-đun DRAM theo mã linh kiện (thế hệ, phiên bản IC, tốc độ, mật độ)" },
   "masterAddRowBtn": {
     "ko": "데이터 추가",
     "en": "Add Data",

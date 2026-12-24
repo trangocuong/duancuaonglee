@@ -1,6 +1,6 @@
 import { LOT_DICTIONARY } from "../../i18n/lot.js";
 
-export const RETIRED_DAILY_FIELDS = new Set(['LOT Status', '랏넘버', '작업내용', '진행중인 공정', '수량', '양품 수량', '불량 수량', '수율', '진행률', '상태', '이슈/조치내용', '이슈·조치내용', '다음 계획', '비고']);
+export const RETIRED_CODES = new Set(["lot_status", "lot_number", "work_details", "process", "quantity", "good_quantity", "defect_quantity", "yield_rate", "progress", "status", "issue_action", "next_plan", "remark"]);
 
 export const lotWords = LOT_DICTIONARY.lotWords;
 

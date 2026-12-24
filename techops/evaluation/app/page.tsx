@@ -9,7 +9,7 @@ import { buildEvaluationReport, evaluationReportTitle } from "./lib/excel-report
 import { buildMassReportExcel } from "./lib/mass-report-excel";
 import { lookupPartNumber } from "./lib/part-number-map";
 
-type View = "overview" | "list" | "new-product" | "mass-report" | "history" | "reports" | "users";
+type View = "overview" | "list" | "new-product" | "mass-report" | "history" | "reports";
 type Evaluation = {
   id: number;
   evaluationNo: string;
@@ -259,7 +259,6 @@ const nav = [
   { id: "mass-report" as View, icon: "▥", label: "Update báo cáo 1K · 2K · 10K" },
   { id: "history" as View, icon: "↻", label: "Lịch sử cập nhật" },
   { id: "reports" as View, icon: "◎", label: "Báo cáo & Thống kê" },
-  { id: "users" as View, icon: "♙", label: "Quản lý tài khoản" },
 ];
 const headings = {
   overview: [
@@ -286,7 +285,6 @@ const headings = {
     "Báo cáo & Thống kê",
     "Tổng hợp kết quả theo loại đánh giá và trạng thái.",
   ],
-  users: ["Quyền đánh giá", "Thiết lập quyền xem và cập nhật đánh giá cho tài khoản của hệ thống."],
 };
 const parseExactTime = (value: string) => {
   const match = value.trim().match(/^(\d{4})[/-](\d{2})[/-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/);
@@ -522,11 +520,7 @@ export default function Home() {
   const [listPage, setListPage] = useState(1);
   const [listPageSize, setListPageSize] = useState(10);
   const [me, setMe] = useState<Me | null>(null),
-    [authMode, setAuthMode] = useState<
-      "loading" | "signin" | "register" | "pending" | "approved"
-    >("loading"),
-    [users, setUsers] = useState<AppUser[]>([]),
-    [credentials, setCredentials] = useState({ username: "", password: "" });
+    [authMode, setAuthMode] = useState<"loading" | "approved">("loading");
   const [timelineLot, setTimelineLot] = useState<Evaluation | null>(null),
     [timeline, setTimeline] = useState<TimelineItem[]>([]),
     [timelineBusy, setTimelineBusy] = useState(false);
@@ -717,7 +711,6 @@ export default function Home() {
         fetch("/api/evaluation/evaluations"),
         fetch("/api/evaluation/history"),
         fetch("/api/evaluation/mass-reports"),
-        ...(m.user.role === "admin" ? [fetch("/api/evaluation/users")] : []),
       ];
       const results = await Promise.all(calls),
         e = await results[0].json(),
@@ -727,10 +720,6 @@ export default function Home() {
       setData(e.evaluations);
       if (results[1].ok) setHistory(h.history);
       if (results[2].ok) setMassReports(mass.reports);
-      if (results[3]) {
-        const u = await results[3].json();
-        if (results[3].ok) setUsers(u.users);
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không thể tải dữ liệu.");
     } finally {
@@ -767,70 +756,8 @@ export default function Home() {
     });
     return () => observer.disconnect();
   }, [language]);
-  const login = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const r = await fetch("/api/evaluation/auth/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(credentials),
-        }),
-        j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      setCredentials((c) => ({ ...c, password: "" }));
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể đăng nhập.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const register = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const r = await fetch("/api/evaluation/auth/register", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(credentials),
-        }),
-        j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      setCredentials((c) => ({ ...c, password: "" }));
-      setAuthMode("pending");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể gửi yêu cầu.");
-    } finally {
-      setBusy(false);
-    }
-  };
   const logout = async () => {
     const form = document.createElement("form"); form.method = "POST"; form.action = "/logout"; form.target = "_top"; document.body.append(form); form.submit();
-  };
-  const updateUser = async (
-    user: AppUser,
-    role: AppUser["role"],
-    nextStatus: AppUser["status"],
-  ) => {
-    setBusy(true);
-    setError("");
-    try {
-      const r = await fetch("/api/evaluation/users", {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: user.id, role, status: nextStatus }),
-        }),
-        j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể cập nhật quyền.");
-    } finally {
-      setBusy(false);
-    }
   };
   const listEvaluationTypes = useMemo(() => Array.from(new Set([...evaluationTypes, ...data.map((item) => item.evaluationType).filter(Boolean), ...massReports.map((item) => item.evaluationType).filter(Boolean)])), [data, massReports]);
   const listEvaluationNos = useMemo(() => Array.from(new Set([...data.map((item) => item.evaluationNo.trim()), ...massReports.map((item) => item.evaluationNo.trim())].filter(Boolean))).sort((a, b) => a.localeCompare(b, "vi", { numeric: true })), [data, massReports]);
@@ -885,8 +812,7 @@ export default function Home() {
     pass: data.filter((x) => x.result === "PASS").length,
   };
   const role = me?.user?.role,
-    canEdit = role === "admin" || role === "editor",
-    canAdmin = role === "admin";
+    canEdit = role === "admin" || role === "editor";
   const loadTimeline = async (id: number) => {
     setTimelineBusy(true);
     try {
@@ -2491,78 +2417,6 @@ export default function Home() {
     </>
   );
 
-  const UsersView = () => (
-    <section className="panel account-panel">
-      <div className="panel-heading">
-        <div>
-          <h3>Danh sách tài khoản</h3>
-          <span>
-            {users.filter((u) => u.status === "pending").length} yêu cầu đang
-            chờ duyệt
-          </span>
-        </div>
-        <button className="export-button" onClick={() => void load()}>
-          ↻ Làm mới
-        </button>
-      </div>
-      <div className="account-list">
-        {users.map((u) => (
-          <article key={u.id}>
-            <div className="account-avatar">
-              {u.displayName.slice(0, 2).toUpperCase()}
-            </div>
-            <div className="account-info">
-              <strong>{u.username || u.displayName}</strong>
-              <span>Tên đăng nhập</span>
-            </div>
-            <span className={`account-state ${u.status}`}>
-              {u.status === "pending"
-                ? "Chờ duyệt"
-                : u.status === "approved"
-                  ? "Đã duyệt"
-                  : "Từ chối"}
-            </span>
-            <select
-              value={u.role}
-              disabled={busy || u.role === "admin"}
-              onChange={(e) =>
-                void updateUser(
-                  u,
-                  e.target.value as AppUser["role"],
-                  u.status === "approved" ? "approved" : "pending",
-                )
-              }
-            >
-              <option value="viewer">Chỉ xem</option>
-              <option value="editor">Người cập nhật</option>
-              {u.role === "admin" && <option value="admin">Admin</option>}
-            </select>
-            <div className="account-actions">
-              {u.status !== "approved" && (
-                <button
-                  className="approve"
-                  disabled={busy}
-                  onClick={() => void updateUser(u, u.role, "approved")}
-                >
-                  Duyệt
-                </button>
-              )}
-              {u.status !== "rejected" && u.role !== "admin" && (
-                <button
-                  className="reject"
-                  disabled={busy}
-                  onClick={() => void updateUser(u, u.role, "rejected")}
-                >
-                  Từ chối
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-
   const LanguageSelector = () => (
     <label className="language-selector" title="Language">
       <span>🌐</span>
@@ -2590,133 +2444,6 @@ export default function Home() {
         </section>
       </main>
     );
-  if (authMode === "signin")
-    return (
-      <main className="auth-page">
-        <div className="auth-language">
-          <LanguageSelector />
-        </div>
-        <section className="auth-card">
-          <div className="auth-logo">Q</div>
-          <span className="auth-kicker">HỆ THỐNG NỘI BỘ</span>
-          <h1>Đăng nhập Q-EVAL</h1>
-          {error && <div className="form-error">{error}</div>}
-          <form className="register-form" onSubmit={login}>
-            <label>
-              Tên đăng nhập
-              <input
-                required
-                autoComplete="username"
-                value={credentials.username}
-                onChange={(e) =>
-                  setCredentials((c) => ({ ...c, username: e.target.value }))
-                }
-              />
-            </label>
-            <label>
-              Mật khẩu
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={credentials.password}
-                onChange={(e) =>
-                  setCredentials((c) => ({ ...c, password: e.target.value }))
-                }
-              />
-            </label>
-            <button className="primary" disabled={busy}>
-              {busy ? "Đang đăng nhập..." : "Đăng nhập"}
-            </button>
-          </form>
-          <button
-            className="auth-switch"
-            onClick={() => {
-              setError("");
-              setAuthMode("register");
-            }}
-          >
-            Đăng ký tài khoản mới
-          </button>
-        </section>
-      </main>
-    );
-  if (authMode === "register")
-    return (
-      <main className="auth-page">
-        <div className="auth-language">
-          <LanguageSelector />
-        </div>
-        <section className="auth-card">
-          <div className="auth-logo">Q</div>
-          <span className="auth-kicker">ĐĂNG KÝ TÀI KHOẢN</span>
-          <h1>Gửi yêu cầu cho Admin</h1>
-          {error && <div className="form-error">{error}</div>}
-          <form className="register-form" onSubmit={register}>
-            <label>
-              Tên đăng nhập
-              <input
-                required
-                autoComplete="username"
-                value={credentials.username}
-                onChange={(e) =>
-                  setCredentials((c) => ({ ...c, username: e.target.value }))
-                }
-              />
-            </label>
-            <label>
-              Mật khẩu
-              <input
-                type="password"
-                required
-                minLength={6}
-                autoComplete="new-password"
-                value={credentials.password}
-                onChange={(e) =>
-                  setCredentials((c) => ({ ...c, password: e.target.value }))
-                }
-              />
-            </label>
-            <button className="primary" disabled={busy}>
-              {busy ? "Đang gửi..." : "Gửi đăng ký"}
-            </button>
-          </form>
-          <button
-            className="auth-switch"
-            onClick={() => {
-              setError("");
-              setAuthMode("signin");
-            }}
-          >
-            Quay lại đăng nhập
-          </button>
-        </section>
-      </main>
-    );
-  if (authMode === "pending")
-    return (
-      <main className="auth-page">
-        <div className="auth-language">
-          <LanguageSelector />
-        </div>
-        <section className="auth-card">
-          <div className="pending-icon">⌛</div>
-          <span className="auth-kicker">CHỜ PHÊ DUYỆT</span>
-          <h1>Đã gửi đăng ký</h1>
-          <p>
-            Admin sẽ kiểm tra và xác nhận tài khoản{" "}
-            <b>{credentials.username}</b>.
-          </p>
-          <button
-            className="primary auth-primary"
-            onClick={() => setAuthMode("signin")}
-          >
-            Quay lại đăng nhập
-          </button>
-        </section>
-      </main>
-    );
-
   const massEnteredLots = massDraft.lots.filter((lot) => lot.partNo || lot.lotNo);
   const hasMassStageData = (stage?: MassStage) => Boolean(stage && (
     stage.equipment || stage.trackIn || stage.trackOut || stage.scrap || stage.input || stage.output || stage.fail || stage.yield
@@ -2768,7 +2495,6 @@ export default function Home() {
         </div>
         <nav>
           {nav
-            .filter((n) => n.id !== "users" || canAdmin)
             .map((n) => (
               <button
                 key={n.id}
@@ -2867,7 +2593,6 @@ export default function Home() {
           {view === "mass-report" && MassReportsView()}
           {view === "history" && <HistoryView />}
           {view === "reports" && <ReportsView />}
-          {view === "users" && canAdmin && <UsersView />}
         </div>
       </section>
       {massModal && (

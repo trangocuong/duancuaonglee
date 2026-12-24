@@ -9,7 +9,7 @@ const STEP_PATTERN = /^M\d{3}$/;
 const REPORT_COLUMNS = ['EQP', 'IN', 'OUT', 'FAIL', 'SCRAP', 'YLD'];
 const HISTORY_COLUMNS = ['EQP', 'Track In', 'IN', 'Track Out', 'OUT', 'FAIL', 'SCRAP', 'YLD'];
 const FOLLOW_UP_COLUMNS = ['Priority', 'LOT NO', 'Type', 'Observed at', 'QTY', 'Status / reason', 'Required check', 'Source LOT'];
-const SPLIT_FLOW_COLUMNS = ['Root LOT', 'Level', 'Type', 'LOT NO', 'Parent / Target', 'Split / Merge QTY', 'Current QTY', 'Timestamp', 'Status'];
+const FLOW = LOT_DICTIONARY.flowWords;
 const FOLLOW_UP_WORDS = LOT_DICTIONARY.followUpWords;
 const WORDS = LOT_DICTIONARY.stepReportWords;
 
@@ -162,11 +162,11 @@ export function followUpRows(summaries) {
 export function followUpMatrix(summaries, lang = 'en') {
   const words = FOLLOW_UP_WORDS[lang] || FOLLOW_UP_WORDS.en;
   return [words.headers, ...followUpRows(summaries).map(row => {
-    let status = row.status, action = row.action;
-    if (lang === 'ko') {
-      status = status === 'Uploaded' ? '파일 있음' : status.replace(/^No uploaded history after /, '이후 업로드 이력 없음: ').replace(/^Created from /, '생성 공정: ');
-      action = action === 'Confirm disposition and release' ? '판정 결과 및 Hold 해제 확인' : action === 'Confirm next process and latest quantity' ? '다음 공정 및 최신 수량 확인' : action === 'Query See LOT for current process, status and quantity' ? 'See LOT에서 현재 공정·상태·수량 조회' : '회수·재투입·폐기 결과 확인';
-    }
+    const labels = FLOW[lang] || FLOW.en;
+    const action = labels.actions[FLOW.en.actions.indexOf(row.action)] || row.action;
+    const status = row.status === FLOW.en.uploaded ? labels.uploaded
+      : row.status === FLOW.en.missing ? labels.missing
+      : row.status.replace(/^No uploaded history after /, labels.history).replace(/^Created from /, labels.created);
     return [words.priority[row.priority] || row.priority, row.lotId, words.type[row.type] || row.type, row.observedAt, row.qty, status, action, row.sourceLot];
   })];
 }
@@ -223,14 +223,11 @@ export function splitFlowRows(summaries) {
 }
 
 export function splitFlowMatrix(summaries, lang = 'en') {
-  const headers = lang === 'ko' ? ['원 LOT', '단계', '구분', 'LOTID', '부모 / 병합 대상', '분할 / 병합 수량', '현재 수량', 'Timestamp', '상태'] : SPLIT_FLOW_COLUMNS;
-  return [headers, ...splitFlowRows(summaries).map(row => {
-    let type = row.type, status = row.status;
-    if (lang === 'ko') {
-      type = { Root: '원 LOT', Split: '분할', Merge: '병합' }[type] || type;
-      status = status === 'No follow-up file' ? '후속 파일 없음' : status.replace(/^Merged into /, '병합 완료 → ')
-        .replace(/^Merge direction unconfirmed: /, '병합 방향 확인 필요: ');
-    }
+  const labels = FLOW[lang] || FLOW.en;
+  return [labels.headers, ...splitFlowRows(summaries).map(row => {
+    const type = labels.types[row.type] || row.type;
+    const status = row.status === FLOW.en.noFile ? labels.noFile : String(row.status || "")
+      .replace(/^Merged into /, labels.merged).replace(/^Merge direction unconfirmed: /, labels.unknown);
     return [row.rootLot, row.level, type, row.lotId, row.parentTarget, row.quantity, row.currentQty, row.dateTime, status];
   })];
 }

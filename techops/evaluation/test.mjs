@@ -5,12 +5,12 @@ import {build} from 'esbuild';
 import {unzipSync,strFromU8} from 'fflate';
 import XLSX from 'xlsx';
 import worker from '../worker.js';
-fs.mkdirSync('.wrangler/eval-test',{recursive:true});
-await build({stdin:{contents:`export * from './evaluation/app/lib/excel-report.ts'; export * from './evaluation/app/lib/mass-report-excel.ts'; export * from './evaluation/app/lib/excel-import.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'.wrangler/eval-test/excel.mjs'});
-const excel=await import('../.wrangler/eval-test/excel.mjs');
+fs.mkdirSync('outputs/eval-test',{recursive:true});
+await build({stdin:{contents:`export * from './evaluation/app/lib/excel-report.ts'; export * from './evaluation/app/lib/mass-report-excel.ts'; export * from './evaluation/app/lib/excel-import.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'outputs/eval-test/excel.mjs'});
+const excel=await import('../outputs/eval-test/excel.mjs');
 const db=new DatabaseSync(':memory:');
 db.exec(fs.readFileSync('database/schema.sql','utf8')); db.exec(fs.readFileSync('evaluation/schema.sql','utf8'));
-db.exec(`INSERT INTO techops_users(id,username,password_hash,password_salt,display_name,role) VALUES(1,'admin@local','x','x','관리자','admin'),(2,'member@local','x','x','회원','member'); INSERT INTO techops_sessions(id,user_id,expires_at) VALUES('admin',1,datetime('now','+1 day')),('member',2,datetime('now','+1 day'));`);
+db.exec(`INSERT INTO techops_users(id,username,password_hash,password_salt,display_name,role) VALUES(1,'admin@local','x','x','관리자','admin'),(2,'member@local','x','x','회원','member'); UPDATE techops_users SET email_verified_at=datetime('now'); INSERT INTO techops_sessions(id,user_id,expires_at) VALUES('admin',1,datetime('now','+1 day')),('member',2,datetime('now','+1 day'));`);
 class Statement {
   constructor(sql){this.sql=sql;this.params=[]} bind(...p){this.params=p;return this}
   async first(){return db.prepare(this.sql).get(...this.params)||null}
@@ -75,8 +75,8 @@ check('delete removes timeline',db.prepare('SELECT COUNT(*) AS n FROM qeval_eval
 // Vietnamese literal without Korean and English entries shows up untranslated (2026-10-02 check
 // found about 200). Fragments only used in status comparisons, the language name and text that
 // goes into generated Excel files are not shown as screen text.
-await build({stdin:{contents:`export {translateDynamic} from './evaluation/app/i18n.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'.wrangler/eval-test/i18n.mjs'});
-const {translateDynamic}=await import('../.wrangler/eval-test/i18n.mjs');
+await build({stdin:{contents:`export {translateDynamic} from './evaluation/app/i18n.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'outputs/eval-test/i18n.mjs'});
+const {translateDynamic}=await import('../outputs/eval-test/i18n.mjs');
 const VIETNAMESE=/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèẻẽẹềếểễệìỉĩịòỏõọồốổỗộờớởỡợùủũụừứửữựỳỷỹỵ]/i;
 const notScreenText=new Set(['hoàn thành','trễ','đang','chờ phê duyệt','Đang','chờ','đã','Tiếng Việt']);
 const {transform}=await import('esbuild');
