@@ -200,6 +200,10 @@ export const DAILY_DICTIONARY = {
     "en": "Yield",
     "vi": "Tỷ lệ đạt"
   },
+  "evalIncident": {"ko":"문제 내용","en":"Issue","vi":"Sự cố"},
+  "evalAction": {"ko":"조치 내용","en":"Corrective action","vi":"Biện pháp xử lý"},
+  "evalResume": {"ko":"진행 재개","en":"Resume evaluation","vi":"Tiếp tục đánh giá"},
+  "evalConflict": {"ko":"평가가 변경되었습니다. 새로고침하세요.","en":"Evaluation changed. Reload the page.","vi":"Phiếu đã thay đổi. Hãy tải lại trang."},
   "colIssueAction": {
     "ko": "이슈·조치",
     "en": "Issue / Action",

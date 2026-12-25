@@ -1,6 +1,11 @@
 export type Language = "vi" | "en" | "ko";
 
 const en: Record<string,string> = {
+"Sự cố":"Issue","Biện pháp xử lý":"Corrective action",
+"Mỗi file cần cùng phiếu và LOT khác nhau":"One evaluation per file with distinct LOTs","Chờ báo cáo":"Awaiting report","Danh sách đánh giá → NEW PRODUCT":"Evaluation list → NEW PRODUCT",
+"Bộ lọc nâng cao": "More filters", "Hạn phiếu / ngày cập nhật báo cáo": "Evaluation due date / report update date", "Tạo báo cáo nhiều LOT": "Create multi-LOT report", "Theo dõi tiến độ, trạng thái và các LOT cần xử lý.": "Review progress, status and lots requiring attention.", "Nhập LOT từ MES, Excel hoặc nhập tay.": "Enter lots via MES, Excel or manually.",
+  "Dùng cùng mã liên kết cho các phiếu của một sản phẩm. Để trống nếu đánh giá độc lập.":"Use the same group ID for assessments of one product. Leave it blank for independent assessments.", "Không tìm thấy nhóm đánh giá.":"No matching assessment group.",
+  "Dán tối đa 50 LOT mỗi lần. Chọn Thêm để nhập tay hoặc Lấy MES cho cả danh sách.":"Paste up to 50 LOTs. Add manually or fetch MES data for the whole list.",
 "Chưa phân bộ phận":"Unassigned","LOT đã tồn tại:":"Existing LOT:", "Tối đa 500 LOT.":"Maximum 500 LOTs.", "Kiểm tra LOT trùng hoặc thiếu Part No. / LOT.":"Duplicate LOT or missing Part No. / LOT.",
 "Tạo đánh giá sản phẩm mới":"Create new product evaluation",
 "Cài đặt đánh giá":"Evaluation settings","Quản lý danh mục dùng trong biểu mẫu.":"Manage catalogs used in forms.",
@@ -20,6 +25,11 @@ const en: Record<string,string> = {
 };
 
 const ko: Record<string,string> = {
+"Sự cố":"문제 내용","Biện pháp xử lý":"조치 내용",
+"Mỗi file cần cùng phiếu và LOT khác nhau":"평가서 한 개, 중복 없는 LOT","Chờ báo cáo":"보고 대기","Danh sách đánh giá → NEW PRODUCT":"평가 목록 → NEW PRODUCT",
+"Bộ lọc nâng cao": "상세 필터", "Hạn phiếu / ngày cập nhật báo cáo": "평가 기한 / 보고서 수정일", "Tạo báo cáo nhiều LOT": "다중 LOT 보고서 작성", "Theo dõi tiến độ, trạng thái và các LOT cần xử lý.": "진행 상황, 상태 및 조치할 LOT를 확인하세요.", "Nhập LOT từ MES, Excel hoặc nhập tay.": "MES, Excel 또는 직접 입력으로 LOT를 등록하세요.",
+  "Dùng cùng mã liên kết cho các phiếu của một sản phẩm. Để trống nếu đánh giá độc lập.":"한 제품의 평가에는 같은 연결 코드를 사용하세요. 독립 평가인 경우 비워 두세요.", "Không tìm thấy nhóm đánh giá.":"평가 그룹이 없습니다.",
+  "Dán tối đa 50 LOT mỗi lần. Chọn Thêm để nhập tay hoặc Lấy MES cho cả danh sách.":"한 번에 최대 50개 LOT를 붙여넣고 직접 추가하거나 전체 목록을 MES에서 조회하세요.",
 "Chưa phân bộ phận":"미분류","LOT đã tồn tại:":"기존 LOT:", "Tối đa 500 LOT.":"최대 500 LOT.", "Kiểm tra LOT trùng hoặc thiếu Part No. / LOT.":"중복 LOT 또는 Part No. / LOT 누락을 확인하세요.",
 "Tạo đánh giá sản phẩm mới":"신제품 평가 생성",
 "Cài đặt đánh giá":"평가 설정","Quản lý danh mục dùng trong biểu mẫu.":"양식에서 사용하는 목록을 관리합니다.",

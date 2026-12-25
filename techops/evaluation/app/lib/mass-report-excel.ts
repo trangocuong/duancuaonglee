@@ -24,8 +24,8 @@ const cell = (column: number, row: number, value: string | number, style = 0) =>
 };
 
 export function buildMassReportExcel(report: Report, allStages: string[]) {
-  const stages = allStages.slice(Math.max(0, allStages.indexOf(report.startStep)), 11);
-  const lots = report.lots.filter((lot) => lot.partNo && lot.lotNo);
+  const stages = allStages;
+  const lots = report.lots.filter((lot) => lot.lotNo);
   const lastColumn = col(4 + stages.length * 6);
   const rows: string[] = [];
   const merges: string[] = [`A1:${lastColumn}1`];
@@ -51,18 +51,21 @@ export function buildMassReportExcel(report: Report, allStages: string[]) {
   rows.push(`<row r="9" ht="25" customHeight="1">${stages.flatMap((stage, index) => detailHeaders.map((header, offset) => cell(4 + index * 6 + offset, 9, header, header === "SCRAP" || header === "FAIL" ? 7 : 4))).join("")}</row>`);
   for (const index of [0, 1, 2, 3, 4 + stages.length * 6]) merges.push(`${col(index)}8:${col(index)}9`);
   const totals = stages.map((stage) => {
-    const stageRows = lots.map((lot) => lot.stages?.[stage]).filter((value): value is Stage => Boolean(value));
-    let input = stageRows.reduce((sum, value) => sum + (Number(value.input) || 0), 0);
-    let output = stageRows.reduce((sum, value) => sum + (Number(value.output) || 0), 0);
-    const fail = stageRows.reduce((sum, value) => sum + (Number(value.fail) || 0), 0);
-    if ([allStages[0], allStages[2]].includes(stage)) {
-      const routerInput = lots.reduce((sum, lot) => sum + (Number(lot.stages?.[allStages[3]]?.input) || 0), 0);
-      if (routerInput) { output = routerInput; input = routerInput + (stage === allStages[2] ? fail : 0); }
+    // A merged destination can be visible on several source rows.
+    const visits=new Map<string,Stage>();
+    for(const lot of lots){
+      const v=lot.stages?.[stage] as Stage & {source?:string;visit?:string};
+      if(v)visits.set(v.visit||v.source||lot.lotNo,v);
     }
+    const stageRows=[...visits.values()];
+    const input = stageRows.reduce((sum, value) => sum + (Number(value.input) || 0), 0);
+    const output = stageRows.reduce((sum, value) => sum + (Number(value.output) || 0), 0);
+    const fail = stageRows.reduce((sum, value) => sum + (Number(value.fail) || 0), 0);
+    const paired=stageRows.every(v=>Number(v.input)>0&&String(v.output??"")!=="");
     return [cell(4 + stages.indexOf(stage) * 6, 10, "—", 5), cell(5 + stages.indexOf(stage) * 6, 10, input || "-", 5),
       cell(6 + stages.indexOf(stage) * 6, 10, output || "-", 5), cell(7 + stages.indexOf(stage) * 6, 10, "—", 5),
       cell(8 + stages.indexOf(stage) * 6, 10, fail || "-", fail ? 6 : 5),
-      cell(9 + stages.indexOf(stage) * 6, 10, input ? `${(output / input * 100).toFixed(2)}%` : "-", 5)].join("");
+      cell(9 + stages.indexOf(stage) * 6, 10, input&&paired ? `${(output / input * 100).toFixed(2)}%` : "-", 5)].join("");
   });
   rows.push(`<row r="10" ht="27" customHeight="1">${cell(0, 10, "TỔNG", 5)}${cell(3, 10, lots.reduce((sum, lot) => sum + (Number(lot.quantity) || 0), 0), 5)}${totals.join("")}</row>`);
   merges.push("A10:B10");
@@ -73,8 +76,8 @@ export function buildMassReportExcel(report: Report, allStages: string[]) {
     ];
     for (let offset = 0; offset < stages.length; offset++) {
       const stage = lot.stages?.[stages[offset]], start = 4 + offset * 6;
-      const values = stage ? [stage.equipment || "", Number(stage.input) || 0, Number(stage.output) || 0, stage.scrap || "", Number(stage.fail) || 0,
-        stage.input ? `${(stage.output / stage.input * 100).toFixed(2)}%` : ""] : ["", "", "", "", "", ""];
+      const values = stage ? [stage.equipment || "", stage.input ?? "", stage.output ?? "", stage.scrap || "", stage.fail ?? "",
+        stage.yield != null && String(stage.yield)!=="" ? `${stage.yield}%` : stage.input && String(stage.output??"")!=="" ? `${(stage.output / stage.input * 100).toFixed(2)}%` : ""] : ["", "", "", "", "", ""];
       for (let column = 0; column < 6; column++) cells.push(cell(start + column, rowNo, values[column], stage && stage.fail >= 1 && (column === 3 || column === 4) ? 6 : 3));
     }
     cells.push(cell(4 + stages.length * 6, rowNo, lot.status || "", 3));

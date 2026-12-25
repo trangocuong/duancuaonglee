@@ -22,7 +22,9 @@ import {
 
 export const STALE_THRESHOLD_DAYS = 3;
 
+import {rollWork} from "../modules/evaluation-work.js";
 export async function pageDailyReports(request, env, user) {
+  if(env.LAN_MODE && env.DB.atomicResponse) await rollWork(env.DB);
   const lang = getLang(request, user);
   const L = t(lang);
   const U = L.dailyUi;

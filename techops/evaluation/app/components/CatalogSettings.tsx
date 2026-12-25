@@ -1,22 +1,21 @@
-import {useEffect,useState} from 'react';
+import {useState} from 'react';
 const kinds=['product','classification','evaluationType','step','equipment','formFactor','lane'];
 const labels:Record<string,string[]>={
  vi:['Sản phẩm','Phân loại','Loại đánh giá','Công đoạn','Thiết bị','Form Factor','ASSY Lane'],
  en:['Products','Classification','Evaluation types','Steps','Equipment','Form factors','ASSY Lane'],
  ko:['제품','분류','평가 유형','공정','설비','폼 팩터','ASSY Lane']
 };
-export default function CatalogSettings({onCatalog}:{onCatalog:(items:any[],links?:any[])=>void}){
- const lang=new URLSearchParams(location.search).get('lang')||'ko';
+export default function CatalogSettings({language,items,onCatalog}:{language:string;items:any[];onCatalog:(items:any[],links?:any[])=>void}){
+ const lang=language;
  const names=labels[lang]||labels.ko;
  const words=lang==='vi'?['Mã','Tên','Thêm mới','Lưu','Sử dụng']:lang==='en'?['Code','Name','New','Save','Active']:['코드','이름','새 항목','저장','사용'];
- const [kind,setKind]=useState('lane'),[items,setItems]=useState<any[]>([]),[code,setCode]=useState(''),[label,setLabel]=useState(''),[active,setActive]=useState(true),[editing,setEditing]=useState(false),[error,setError]=useState('');
+ const [kind,setKind]=useState('lane'),[code,setCode]=useState(''),[label,setLabel]=useState(''),[active,setActive]=useState(true),[editing,setEditing]=useState(false),[error,setError]=useState('');
  const [laneCode,setLaneCode]=useState(''),[query,setQuery]=useState('');
  const search=lang==='vi'?'Tìm theo mã hoặc tên':lang==='en'?'Search code or name':'코드 또는 이름 검색';
- const apply=(p:any)=>{setItems(p.items);onCatalog(p.items,p.links)};
- useEffect(()=>{fetch('/api/evaluation/catalog').then(r=>{if(!r.ok)throw Error('Catalog');return r.json()}).then(apply).catch(e=>setError(String(e)))},[]);
+ const apply=(p:any)=>{onCatalog(p.items,p.links)};
  const reset=()=>{setLaneCode('');setCode('');setLabel('');setActive(true);setEditing(false);setError('')};
  const save=async(e:React.FormEvent)=>{e.preventDefault();setError('');try{
-  const r=await fetch('/api/evaluation/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,code,label,active,laneCode})});
+  const r=await fetch('/api/evaluation/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,code,label,active,laneCode,insertOnly:!editing})});
   const p=await r.json();if(!r.ok)throw Error(p.error);apply(p);reset();
  }catch(e){setError(String(e))}};
  return <section className="card qe-settings"><div className="evaluation-type-tabs">{kinds.map((k,i)=><button type="button" key={k} className={kind===k?'active':''} onClick={()=>{setKind(k);setQuery("");reset()}}>{names[i]}</button>)}</div>

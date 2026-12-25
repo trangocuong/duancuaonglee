@@ -12,6 +12,7 @@ node_modules/
 !*.example
 
 # Builds & Outputs
+/TechOps-Release/
 outputs/
 validation-runs/
 *.log

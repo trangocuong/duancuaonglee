@@ -46,6 +46,9 @@ export function isPrivateLanIp(ipString) {
   // 169.254.0.0/16 (Link-local)
   if (a === 169 && b === 254) return true;
 
+  // 107.11.0.0/16 (Mạng nội bộ Intranet nhà xưởng)
+  if (a === 107 && b === 11) return true;
+
   return false;
 }
 

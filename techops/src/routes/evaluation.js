@@ -24,7 +24,10 @@ export function evaluationAsset(request, user) {
 
 export function pageEvaluation(request, user) {
   const lang = getLang(request, user), requested = new URL(request.url).searchParams.get("section") || "overview";
-  const sections = ["overview", "list", "new-product", "mass-report", "history", "reports"];
+  const params=new URL(request.url).searchParams, sheet=Number(params.get("sheet")), scope=params.get("scope");
+  const target=Number.isSafeInteger(sheet)&&sheet>0&&["mdl","ssd"].includes(scope)&&
+    (user.role==="admin"||user.part===(scope==="mdl"?"Module":"SSD"))?"&amp;sheet="+sheet+"&amp;scope="+scope:"";
+  const sections = ["overview", "list", "new-product", "reports"];
   if(user.role==="admin") sections.push("settings");
   const section = sections.includes(requested) ? requested : "overview";
   // The frame fills the space under the fixed header so only the evaluation document scrolls.
@@ -39,7 +42,7 @@ export function pageEvaluation(request, user) {
     mainClass: "evaluation-main",
     body: `
     <style>main.evaluation-main{padding:12px 16px}.evaluation-frame{display:block;width:100%;height:calc(100vh - var(--header-h) - 24px);min-height:480px;border:0;border-radius:8px;background:var(--bg)}.evaluation-frame.is-dialog{position:fixed;inset:0;width:100vw;height:100vh;min-height:0;border-radius:0;z-index:100}@media(max-width:680px){main.evaluation-main{padding:8px}.evaluation-frame{height:calc(100vh - 16px)}}</style>
-    <iframe class="evaluation-frame" title="${escapeHtml(t(lang).navTasks)}" src="/evaluation/app?section=${section}&amp;lang=${lang}"></iframe>
+    <iframe class="evaluation-frame" title="${escapeHtml(t(lang).navTasks)}" src="/evaluation/app?section=${section}&amp;lang=${lang}${target}"></iframe>
     <script>
       (function () {
         var frame = document.querySelector(".evaluation-frame");

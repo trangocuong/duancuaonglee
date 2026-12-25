@@ -31,7 +31,7 @@ export function layout({ title, user, lang, body, activeNav, activeSubNav = "", 
   const taskMenuLabels = L.taskMenuLabels;
   const legacyTaskLabel = L.legacyTaskLabel;
   const taskSubNav = activeNav === "tasks" ? `<div class="sidebar-subnav">
-    ${Object.entries(taskMenuLabels).filter(([key]) => key !== "users" && key !== "settings").map(([key,label]) => `<a href="/tasks?section=${key}" class="${activeSubNav === key ? "active" : ""}">${escapeHtml(label)}</a>`).join("")}
+    ${Object.entries(taskMenuLabels).filter(([key]) => !["users","settings","mass-report","history"].includes(key)).map(([key,label]) => `<a href="/tasks?section=${key}" class="${activeSubNav === key ? "active" : ""}">${escapeHtml(label)}</a>`).join("")}
     <a href="/tasks/legacy" class="sidebar-subnav-legacy ${activeSubNav === "legacy" ? "active" : ""}">${escapeHtml(legacyTaskLabel)}</a>
     ${user?.role === "admin" ? `<a href="/tasks?section=settings" class="${activeSubNav === "settings" ? "active" : ""}">${escapeHtml(taskMenuLabels.settings)}</a>` : ""}
   </div>` : "";

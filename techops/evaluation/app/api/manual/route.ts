@@ -218,10 +218,9 @@ export async function POST(request: Request) {
       Number(item.rdt.tc50) >= 50 && Number(item.rdt.tc300) >= 300 && Number(item.rdt.tc600) >= 600
       && Number(item.rdt.humidity120) >= 120 && Number(item.rdt.humidity320) >= 320;
     const stages = namedStages.filter((item) => item.trackIn || item.trackOut || item.equipment || item.inputText || item.outputText || item.failCode || hasRdtData(item));
-    const completed = stages.filter((item) => item.trackOut || item.outputText || (stageIdentity(item.stage) === "rdttest" && rdtComplete(item))).length;
+    const completed = stages.filter((item) => (item.trackIn && item.trackOut) || (stageIdentity(item.stage) === "rdttest" && rdtComplete(item))).length;
     const hasStarted = stages.length > 0;
-    const allCompleted = stages.length > 0 && completed === stages.length;
-    const status = allCompleted ? "Hoàn thành" : hasStarted ? "Đang đánh giá" : "Chờ thực hiện";
+    const status = payload.confirmSent===true && evaluationId ? "Hoàn thành" : hasStarted ? "Đang đánh giá" : "Chờ thực hiện";
     const progress = stages.length ? Math.round(completed / stages.length * 100) : 0;
     const trackedDates = stages
       .flatMap((item) => [item.trackIn?.iso, item.trackOut?.iso])
@@ -303,7 +302,7 @@ export async function POST(request: Request) {
           sequence,
           stage: item.stage,
           eventDate: item.trackOut?.iso || item.trackIn?.iso || savedItem?.eventDate || new Date().toISOString(),
-          status: item.trackOut || item.outputText || (stageIdentity(item.stage) === "rdttest" && rdtComplete(item)) ? "Hoàn thành" : "Đang thực hiện",
+          status: (item.trackIn && item.trackOut) || (stageIdentity(item.stage) === "rdttest" && rdtComplete(item)) ? "Hoàn thành" : "Đang thực hiện",
           note: [
             "Nguồn: Nhập thủ công",
             ...preservedParts,

@@ -200,6 +200,40 @@ export async function handleDailyItemCreate(request, env, user) {
 }
 
 
+import {syncWork} from "../modules/evaluation-work.js";
+async function linkedSheet(env,id,db=env.DB){
+  if(!env.LAN_MODE||!env.DB.atomicResponse)return;
+  const link=await db.prepare("SELECT scope,report_id,metadata FROM tech_eval_work WHERE item_id=?").bind(id).first();
+  if(!link||!["mdl","ssd"].includes(link.scope))return link;
+  const table=link.scope+"_qeval_mass_evaluation_reports";
+  const report=await db.prepare("SELECT id,evaluation_type AS evaluationType,evaluation_no AS evaluationNo,product,status,reason,updated_at FROM "+table+" WHERE id=?").bind(link.report_id).first();
+  return {...link,table,report,meta:JSON.parse(link.metadata)};
+}
+async function canSetIssue(db,user,link){
+  if(!link?.report||["Hoàn thành","Hủy"].includes(link.report.status))return false;
+  if(user.role==="admin")return true;
+  if(user.id!==link.meta.ownerId||user.part!==(link.scope==="mdl"?"Module":"SSD"))return false;
+  return !!await db.prepare("SELECT 1 FROM tech_eval_permissions WHERE user_id=? AND status='approved' AND role='editor'").bind(user.id).first();
+}
+async function updateSheetIssue(request,env,user,id){
+  const L=t(getLang(request,user)), form=await request.formData();
+  const result=await env.DB.atomicResponse(async DB=>{
+    const link=await linkedSheet(env,id,DB);
+    if(!await canSetIssue(DB,user,link))return plainText(L.forbidden,403);
+    const {table,report,scope,meta}=link;
+    const next={issue:"ISSUE",hold:"Hold",resume:"Đang đánh giá"}[form.get("eval_state")];
+    if(!["ISSUE","Hold","Đang đánh giá"].includes(next))return plainText(L.forbidden,400);
+    if(report.updated_at!==form.get("version"))return plainText(L.evalConflict,409);
+    if(next==="Đang đánh giá"&&!["ISSUE","Hold"].includes(report.status))return plainText(L.forbidden,400);
+    const reason=String(form.get("reason")||"").trim().slice(0,500);
+    const issueAction=String(form.get("issue_action")||"").trim().slice(0,2000);
+    const stamp=new Date(Math.max(Date.now(),Date.parse(report.updated_at)+1)).toISOString();
+    await DB.prepare("UPDATE "+table+" SET status=?,reason=?,updated_at=? WHERE id=?").bind(next,reason,stamp,report.id).run();
+    await syncWork(DB,scope,{...report,status:next,reason},user,{...meta,issueAction});
+    return new Response(null,{status:204});
+  });
+  return result.ok?redirect("/daily-items/"+id):result;
+}
 export async function pageDailyItemDetail(request, env, user, id) {
   const lang = getLang(request, user);
   const L = t(lang);
@@ -244,7 +278,18 @@ export async function pageDailyItemDetail(request, env, user, id) {
     return resolveValueText(row, lang, detailTranslations);
   };
 
-  const canEdit = u => !item.closed_at && (u.author_id===user.id || user.role==="admin" || (user.is_lead && user.part===item.part));
+  const linked=await linkedSheet(env,id);
+  const issueForm=linked&&!item.closed_at&&await canSetIssue(env.DB,user,linked)?`
+    <form method="post" action="/daily-items/${item.id}/updates" class="card daily-form" id="progress">
+      <input type="hidden" name="version" value="${escapeHtml(linked.report.updated_at)}">
+      <h3>Q-EVAL · ${escapeHtml(L.colIssueAction)}</h3>
+      <label>${escapeHtml(L.evalIncident)}<textarea name="reason" maxlength="500" rows="2">${escapeHtml(linked.report.reason||"")}</textarea></label>
+      <label>${escapeHtml(L.evalAction)}<textarea name="issue_action" maxlength="2000" rows="2">${escapeHtml(linked.meta.issueAction||"")}</textarea></label>
+      <button name="eval_state" value="issue">Issue</button>
+      <button class="secondary" name="eval_state" value="hold">Hold</button>
+      ${["ISSUE","Hold"].includes(linked.report.status)?`<button class="secondary" name="eval_state" value="resume">${escapeHtml(L.evalResume)}</button>`:""}
+    </form>`:"";
+  const canEdit = u => !linked && !item.closed_at && (u.author_id===user.id || user.role==="admin" || (user.is_lead && user.part===item.part));
   const editId = Number(new URL(request.url).searchParams.get("edit"));
   const editing = updates.results.find(u=>u.id===editId && canEdit(u));
   const editValues = editing ? valuesByUpdate[editing.id] || {} : {};
@@ -260,9 +305,9 @@ export async function pageDailyItemDetail(request, env, user, id) {
       <div class="daily-history-meta">📅 ${escapeHtml(u.report_date)} ${u.created_at ? `<span class="muted" style="font-size:12px;">(${u.created_at.slice(11, 16)})</span>` : ""} · <strong>${escapeHtml(L.uiReporter)}:</strong> ${escapeHtml(u.display_name || L.unknown)}</div>
       <div class="daily-history-lines">${lines}</div>
       ${canEdit(u) ? `<a href="/daily-items/${item.id}?edit=${u.id}#progress">${escapeHtml(L.editProgress)}</a>` : ""}
-      ${user.role === "admin" ? `<form method="post" action="/daily-items/${item.id}/updates/${u.id}/delete" data-confirm="${escapeHtml(L.deleteDailyUpdateConfirm)}" onsubmit="return confirm(this.dataset.confirm);">
+      ${!linked && user.role === "admin" ? `<form method="post" action="/daily-items/${item.id}/updates/${u.id}/delete" data-confirm="${escapeHtml(L.deleteDailyUpdateConfirm)}" onsubmit="return confirm(this.dataset.confirm);">
         <button type="submit" class="danger small">${escapeHtml(L.deleteDailyUpdateBtn)}</button>
-      </form>` : (manages(user,item) || u.author_id===user.id) ? `<details><summary>${escapeHtml(L.requestDelete)}</summary>
+      </form>` : !linked && (manages(user,item) || u.author_id===user.id) ? `<details><summary>${escapeHtml(L.requestDelete)}</summary>
         <form method="post" action="/ops/request/${u.id}"><label>${escapeHtml(L.reason)}<input name="reason" maxlength="500" required></label>
         <button class="small">${escapeHtml(L.requestDelete)}</button></form></details>` : ""}
     </div>`;
@@ -287,15 +332,17 @@ export async function pageDailyItemDetail(request, env, user, id) {
         ${item.closed_at ? `<p class="muted daily-closed-note">${escapeHtml(L.itemClosedNotice)}</p>` : ""}
       </div>
       <div class="daily-item-actions">
-        ${manages(user,item) ? `<form method="post" action="/daily-items/${item.id}/${item.closed_at ? "reopen" : "close"}">
+        ${linked ? `<a class="secondary" href="/tasks?section=list&amp;sheet=${linked.report_id}&amp;scope=${linked.scope}">Q-EVAL #${linked.report_id} ↗</a>` : ""}
+        ${!linked && manages(user,item) ? `<form method="post" action="/daily-items/${item.id}/${item.closed_at ? "reopen" : "close"}">
           <button type="submit" class="secondary">${escapeHtml(item.closed_at ? L.reopenItemBtn : L.closeItemBtn)}</button>
         </form>` : ""}
-        ${user.role === "admin" ? `<form method="post" action="/daily-items/${item.id}/delete" data-confirm="${escapeHtml(L.deleteDailyItemConfirm)}" onsubmit="return confirm(this.dataset.confirm);">
+        ${!linked && user.role === "admin" ? `<form method="post" action="/daily-items/${item.id}/delete" data-confirm="${escapeHtml(L.deleteDailyItemConfirm)}" onsubmit="return confirm(this.dataset.confirm);">
           <button type="submit" class="danger small">${escapeHtml(L.deleteDailyItemBtn)}</button>
         </form>` : ""}
       </div>
     </div>
-    ${item.closed_at || (!editing && !manages(user,item)) ? "" : `<div class="card daily-part" id="progress">
+    ${issueForm}
+    ${linked || item.closed_at || (!editing && !manages(user,item)) ? "" : `<div class="card daily-part" id="progress">
       <div class="daily-part-head"><h3>${escapeHtml(editing ? L.editProgress : L.addUpdateHeading)}</h3></div>
       <p class="muted">${escapeHtml(L.inputTranslationNotice)}</p>
       <form method="post" action="/daily-items/${item.id}/updates${editing ? `/${editing.id}/edit` : ""}" class="daily-form">
@@ -317,6 +364,7 @@ export async function pageDailyItemDetail(request, env, user, id) {
 }
 
 export async function handleDailyItemAddUpdate(request, env, user, id, editId=null) {
+  if(await linkedSheet(env,id))return editId?plainText("Q-EVAL",409):updateSheetIssue(request,env,user,id);
   const lang = getLang(request, user);
   const L = t(lang);
   const item = await env.DB.prepare(`SELECT * FROM tech_daily_item WHERE id = ?`).bind(id).first();
@@ -452,6 +500,7 @@ async function saveDailyUpdate(env, user, form, fields, lang, id, newItem = null
 }
 
 export async function handleDailyItemDelete(request, env, user, id, updateId = null) {
+  if(await linkedSheet(env,id))return plainText("Q-EVAL",409);
   const lang = getLang(request, user);
   if (user.role !== "admin") return forbiddenResponse(user, lang, t(lang));
   await archive(env.DB,user,id,updateId);
@@ -459,6 +508,7 @@ export async function handleDailyItemDelete(request, env, user, id, updateId = n
 }
 
 export async function handleDailyItemClose(request, env, user, id, action) {
+  if(await linkedSheet(env,id))return plainText("Q-EVAL",409);
   const item = await env.DB.prepare("SELECT * FROM tech_daily_item WHERE id=?").bind(id).first();
   if (!item) return redirect("/daily-reports");
   const lang = getLang(request,user);

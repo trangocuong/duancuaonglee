@@ -63,7 +63,7 @@ export function dailyAttentionItems(updates) {
     const category = update.category || firstDailyValue(rawFields, "work_category") || "";
     const explicitIssueAction = firstDailyValue(fields, "issue_action");
     const issueAction = explicitIssueAction || (/이슈대응|불량분석/.test(category) ? firstDailyValue(fields, "remark") : "");
-    if (isIssueStatus(rawStatus) || issueAction) {
+    if (isIssueStatus(rawStatus) || (issueAction && category!=="Q-EVAL")) {
       actions.push({ ...update, status, rawStatus, issueAction, fields });
     }
   }

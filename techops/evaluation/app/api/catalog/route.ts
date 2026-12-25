@@ -43,6 +43,7 @@ export async function POST(request:Request) {
    return Response.json({error:'Invalid line'},{status:400});
  if(kind==='lane' && label.length>20)return Response.json({error:'Line: max 20'},{status:400});
  const existing=await db.prepare('SELECT kind FROM qeval_catalog WHERE code=?').bind(code).first();
+ if(existing && value.insertOnly)return Response.json({error:'Duplicate code'},{status:409});
  if(existing && existing.kind!==kind) return Response.json({error:'Code belongs to another category'},{status:409});
  await db.prepare('INSERT INTO qeval_catalog(code,kind,label,active) VALUES(?,?,?,?) ON CONFLICT(code) DO UPDATE SET label=excluded.label,active=excluded.active').bind(code,kind,label,value.active===false?0:1).run();
  if(kind==='equipment' && value.laneCode!==undefined){

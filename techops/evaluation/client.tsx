@@ -3,6 +3,8 @@ import {createRoot} from 'react-dom/client';
 import Home from './app/page';
 import './app/globals.css';
 import './host.css';
+const scope=new URLSearchParams(location.search).get("scope");
+if(scope==='mdl'||scope==='ssd')sessionStorage.setItem("evaluationPart",scope);
 const part=sessionStorage.getItem('evaluationPart');
 if(part && ['mdl','ssd','legacy'].includes(part)){
   const original=window.fetch.bind(window);

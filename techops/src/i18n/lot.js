@@ -130,10 +130,10 @@ export const LOT_DICTIONARY = {
   "trackerWords": {
     "ko": {
       "title": "LOT Tracker",
-      "pending": "SWP See LOT 연결 대기",
+      "pending": "MES 미설정",
       "future": "향후 LOTID를 한 줄에 하나씩 붙여넣으면 SWP See LOT을 조회해 같은 형식의 보고서를 만듭니다.",
       "lotIds": "LOTID 목록",
-      "connect": "SWP 조회 (연결 대기)",
+      "connect": "MES 조회",
       "upload": "See LOT 조회 파일 분석",
       "guide": "See LOT에서 LOTID별로 저장한 .csv, .xls 또는 .xlsx 파일을 여러 개 선택하세요. 일반 파일명은 LOTID로 사용하고, 보안 다운로드 UUID 파일명은 ASSYLOT 또는 상호 Split 이력(양쪽 파일이 서로를 가리키는 실제 이벤트 근거)으로만 실제 LOTID를 판별합니다. 번호 패턴만으로는 LOTID를 추정하지 않습니다. PCB 분할/병합 맵 파일도 함께 읽되 공정 이력이 아닌 참고 정보로만 표시합니다. Split LOT 안내가 나오면 요청된 초기 투입 RUNID CSV도 함께 선택할 수 있습니다. Cancel 회차를 제외하고 공정 이력·불량·수율·분할 LOT·후속 추적 LOT·최신 상태를 계산합니다. 최대 50개, 파일당 2MB, 전체 12MB.",
       "preview": "보고서 만들기",
@@ -158,10 +158,10 @@ export const LOT_DICTIONARY = {
     },
     "en": {
       "title": "LOT Tracker",
-      "pending": "SWP See LOT connection pending",
+      "pending": "MES not configured",
       "future": "Later, paste one LOTID per line to query SWP See LOT and create the same report.",
       "lotIds": "LOTID list",
-      "connect": "Query SWP (pending)",
+      "connect": "Fetch MES",
       "upload": "Analyze See LOT exports",
       "guide": "Select multiple .csv, .xls or .xlsx files saved from See LOT, one per LOTID. A normal filename supplies the LOTID; a UUID filename from a secure download is resolved to the real LOTID only from ASSYLOT or reciprocal Split history (matching Split events recorded in both files) — never from an identifier number pattern alone. PCB split / merge map files are also read, shown as reference metadata rather than process history. When a split LOT prompt appears, you may also select the requested initial-input RUNID CSV. Cancelled visits are excluded; process history, failures, yield, split lots, follow-up lots, and current status are calculated. Up to 50 files, 2MB each, 12MB total.",
       "preview": "Build report",
@@ -186,10 +186,10 @@ export const LOT_DICTIONARY = {
     },
     "vi": {
       "title": "LOT Tracker",
-      "pending": "Đang chờ kết nối SWP See LOT",
+      "pending": "Chưa cấu hình MES",
       "future": "Sau này, dán mỗi LOTID trên một dòng để truy vấn SWP See LOT và tạo cùng mẫu báo cáo.",
       "lotIds": "Danh sách LOTID",
-      "connect": "Truy vấn SWP (đang chờ)",
+      "connect": "Lấy MES",
       "upload": "Phân tích tệp See LOT",
       "guide": "Chọn nhiều tệp .csv, .xls hoặc .xlsx đã lưu từ See LOT, mỗi LOTID một tệp. Tên tệp thông thường dùng làm LOTID; tên tệp UUID từ tải xuống bảo mật chỉ được xác định LOTID thật qua ASSYLOT hoặc lịch sử Split tương hỗ (bằng chứng sự kiện khớp ở cả hai tệp) — không bao giờ suy đoán chỉ từ mẫu số. Tệp bản đồ tách/gộp PCB cũng được đọc nhưng chỉ hiển thị như thông tin tham khảo, không phải lịch sử công đoạn. Khi có yêu cầu lot tách, có thể chọn thêm tệp CSV RUNID đầu vào ban đầu được yêu cầu. Loại trừ các lượt Cancel; hệ thống tính lịch sử công đoạn, lỗi, yield, lot tách, lot cần theo dõi và trạng thái mới nhất. Tối đa 50 tệp, 2MB mỗi tệp, tổng 12MB.",
       "preview": "Tạo báo cáo",

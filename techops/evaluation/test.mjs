@@ -8,8 +8,10 @@ import worker from '../worker.js';
 fs.mkdirSync('outputs/eval-test',{recursive:true});
 await build({stdin:{contents:`export * from './evaluation/app/lib/excel-report.ts'; export * from './evaluation/app/lib/mass-report-excel.ts'; export * from './evaluation/app/lib/excel-import.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'outputs/eval-test/excel.mjs'});
 const excel=await import('../outputs/eval-test/excel.mjs');
+import {workSchema} from '../src/modules/evaluation-work.js';
 const db=new DatabaseSync(':memory:');
 db.exec(fs.readFileSync('database/schema.sql','utf8')); db.exec(fs.readFileSync('evaluation/schema.sql','utf8'));
+db.exec(workSchema);
 db.exec(`INSERT INTO techops_users(id,username,password_hash,password_salt,display_name,role) VALUES(1,'admin@local','x','x','관리자','admin'),(2,'member@local','x','x','회원','member'); UPDATE techops_users SET email_verified_at=datetime('now'); INSERT INTO techops_sessions(id,user_id,expires_at) VALUES('admin',1,datetime('now','+1 day')),('member',2,datetime('now','+1 day'));`);
 class Statement {
   constructor(sql){this.sql=sql;this.params=[]} bind(...p){this.params=p;return this}
@@ -63,6 +65,41 @@ check('evaluation Excel preserves template styles and media',Object.keys(templat
 check('evaluation Excel writes lot values',strFromU8(unzipSync(exported)['xl/worksheets/sheet2.xml']).includes('SYN-LOT'));
 const massExcel=excel.buildMassReportExcel(report,['SMT (M010/M015)','iARTs (M031)']);
 check('mass Excel is readable',XLSX.read(massExcel,{type:'array'}).SheetNames.length===1);
+const merged=excel.buildMassReportExcel({...report,lots:["A","B"].map(lotNo=>({lotNo,partNo:"P",quantity:50,stages:{
+ M050:{input:50,output:48,fail:2},M055:{input:96,output:95,fail:1,visit:"C|2026-12-01"},M070:{input:10,output:8}
+}}))},["M050","M055","M060","M070"]);
+const sheets=XLSX.read(merged,{type:"array"});
+const totals=sheets.Sheets[sheets.SheetNames[0]];
+check("M050 uses only its own input/output",Number(totals.F10.v)===100&&totals.J10.v==="96.00%");
+check("M055 merged visit counted once",Number(totals.L10.v)===96&&Number(totals.O10.v)===1);
+const see=(event,time,qty,step,changed="",code="")=>[event,"2026-12-01 "+time,qty,step,"EQP","","","","",changed,code];
+const pasted=excel.parseSeeLotTableForManual("TEST-PART","LOT12345",[
+ see("TrackIn","11:00","1497","M055"),
+ see("TrackOut","10:30","1497","M055"),
+ see("TrackIn","10:20","1497","M055"),
+ see("TrackOut","10:00","1497","M033"),
+ see("Scrap","09:40","1497","M033","3","R1/test"),
+ see("TrackIn","09:10","1500","M033"),
+ see("Merge","09:01","1500","M033","6"),
+ see("TrackOut","08:40","6","M031"),
+ see("TrackIn","08:30","6","M031"),
+ see("TrackOut","08:00","6","M015"),
+ see("TrackIn","07:00","6","M010")
+]);
+const stepOf=code=>pasted.stages.find(x=>x.stage.includes(code));
+check("SEE LOT paste keeps M031, SMT and M033 independent",stepOf("M031").inputQty==="6"&&stepOf("SMT").outputQty==="1500"&&stepOf("M033").failCode==="R1*3"&&stepOf("M033").yield==="99.8%");
+check("SEE LOT paste keeps track times and latest unfinished input",stepOf("SMT").trackOut.endsWith("08:00:00")&&stepOf("M033").trackIn.endsWith("09:10:00")&&!stepOf("M055").trackOut&&!stepOf("M055").outputQty);
+const historyBook=XLSX.utils.book_new();
+const header=["EVENT_NAME","DATE/TIME","QTY","STEP","EQP","LINE","OPERID","CHG_ITEM","CHG_VALS","QTY","COMMENT"];
+const merge=see("Merge","09:01","1500","M033","6");
+merge[8]="H0IX020652";
+XLSX.utils.book_append_sheet(historyBook,XLSX.utils.aoa_to_sheet([header,
+ see("TrackOut","10:00","1497","M033"),see("Scrap","09:40","1497","M033","3","R1/test"),
+ see("TrackIn","09:10","1500","M033"),merge,see("TrackOut","08:00","6","M015"),see("TrackIn","07:00","6","M010")]),"SeeLot");
+const file=filename=>new File([XLSX.write(historyBook,{type:"buffer",bookType:"xlsx"})],filename);
+const historyImport=(await excel.parseEvaluationWorkbook(file("H0IX010652.xlsx"))).evaluations[0];
+check("SEE LOT never assigns the other side of a merge",historyImport.lotNo==="H0IX010652"&&historyImport.timelines.find(t=>t.stage.includes("M033")).note.includes("99.8%"));
+check("Opaque SEE LOT filenames need explicit LOT ID in preview",!(await excel.parseEvaluationWorkbook(file("49b6f74d-bc3f-46d6-80cb-de14b9de7593.xlsx"))).evaluations[0].lotNo);
 const book=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['No.','Product','EVAL TYPE','Part No','SMT Lot','Total Q\'ty','Lot Current','Status'],[''],['SYN-002','SYNTHETIC','DOE','SYN-PART','SYN-SMT',20,'SYN-EXCEL','Chờ thực hiện']]),'DOE');
 const parsed=await excel.parseEvaluationWorkbook(new File([XLSX.write(book,{type:'buffer',bookType:'xlsx'})],'synthetic.xlsx'));
 check('workbook importer parses synthetic evaluation',parsed.evaluations[0]?.lotNo==='SYN-EXCEL');

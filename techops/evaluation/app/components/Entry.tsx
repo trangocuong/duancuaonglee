@@ -11,15 +11,15 @@ export function parseLots(text:string):Row[]{
   if(new Set(rows.map(r=>r.lotNo)).size!==rows.length) throw Error('LOT trùng / Duplicate LOT / 중복 LOT');
   return rows;
 }
-export function LotEntry({lang,initial,onApply,busy}:{
-  lang:string;initial:string;onApply:(rows:Row[])=>void;busy:boolean
+export function LotEntry({configured,lang,initial,onApply,busy}:{
+  configured:boolean;lang:string;initial:string;onApply:(rows:Row[])=>void;busy:boolean
 }){
  const [text,setText]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const words=lang==='vi'?['Dán LOT','Thêm','Lấy MES','Không có dữ liệu']:lang==='en'?['Paste LOTs','Add','Get MES','Missing data']:['LOT 붙여넣기','추가','MES 조회','데이터 없음'];
  async function apply(mes:boolean){
   setLoading(true);setError('');
   try{
-    const rows=parseLots(text||initial);
+    const rows=parseLots(text.trim()||initial);
     if(mes){
       const r=await fetch('/api/evaluation/mes-sync?batch=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lotIds:rows.map(x=>x.lotNo)})});
       const p=await r.json();if(!r.ok)throw Error(p.error);
@@ -36,18 +36,18 @@ export function LotEntry({lang,initial,onApply,busy}:{
  return <div className="qe-entry">
   <textarea aria-label={words[0]} rows={2} disabled={loading||busy} placeholder={words[0]+' · LOT1, LOT2 / Excel: Part No. ⇥ LOT ⇥ Qty'} value={text} onChange={e=>setText(e.target.value)}/>
   <button type="button" disabled={busy||loading||!text.trim()} onClick={()=>apply(false)}>{words[1]}</button>
-  <button type="button" disabled={busy||loading||!(text||initial).trim()} onClick={()=>apply(true)}>{loading?'…':words[2]}</button>
+  <button type="button" disabled={!configured||busy||loading||!(text.trim()||initial.trim())} onClick={()=>apply(true)}>{!configured?(lang==='vi'?'Chưa cấu hình MES':lang==='ko'?'MES 미설정':'MES not configured'):loading?'…':words[2]}</button>
   {error&&<span role="alert">{error}</span>}
  </div>
 }
-export function ScopeFields({lang,draft,change,records,items}:any){
+export function ScopeFields({hideKey,lang,draft,change,records,items}:any){
  const targets:{line:string;machine:string}[]=JSON.parse(draft.targets||'[]');
  const key=draft.linkKey||'';
  const keys=[...new Set<string>(records.map((r:any)=>r.linkKey).filter(Boolean))];
  const w=lang==='vi'?['Mã liên kết','Để trống nếu độc lập','Thêm line / máy','Liên quan']:lang==='en'?['Group ID','Optional','Add line / EQP','Related']:['연결 코드','선택 사항','라인 / 설비 추가','관련 평가'];
  function save(rows:typeof targets){change({targets:JSON.stringify(rows)})}
  return <div className="qe-scope">
-   <label>{w[0]} <input maxLength={80} list="qe-links" placeholder={w[1]} value={key} onChange={e=>change({linkKey:e.target.value})}/></label>
+   {!hideKey&&<label>{w[0]} <input maxLength={80} list="qe-links" placeholder={w[1]} value={key} onChange={e=>change({linkKey:e.target.value})}/></label>}
    <datalist id="qe-links">{keys.map(k=><option key={k} value={k}/>)}</datalist>
    <button type="button" onClick={()=>save([...targets,{line:'',machine:''}])}>+ {w[2]}</button>
    {targets.map((row,i)=><div className="qe-pair" key={i}>
@@ -56,6 +56,6 @@ export function ScopeFields({lang,draft,change,records,items}:any){
      <button type="button" aria-label="Remove" onClick={()=>save(targets.filter((_,j)=>i!==j))}>×</button>
    </div>)}
    <datalist id="qe-line">{items.filter((x:any)=>x.active&&x.kind==='lane').map((x:any)=><option key={x.code} value={x.label}/>)}</datalist>
-   {key.trim()&&<small>{w[3]} · {[...new Set(records.filter((r:any)=>r.linkKey===key.trim()).map((r:any)=>[r.evaluationType,r.evaluationNo,r.product].join(' ')))].join(' · ')||'—'}</small>}
+   {!hideKey&&key.trim()&&<small>{w[3]} · {[...new Set(records.filter((r:any)=>r.linkKey===key.trim()).map((r:any)=>[r.evaluationType,r.evaluationNo,r.product].join(' ')))].join(' · ')||'—'}</small>}
  </div>
 }

@@ -1,81 +1,78 @@
-
 import { lookupMesLots } from '../modules/lot/mes.js';
+
+const hour = 3600000;
+const reply = (data, status=200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
+const validLot = id => typeof id === 'string' && /^[A-Z0-9_-]{1,60}$/.test(id);
+const inflight = new Map();
+
+async function cachedRows(db, ids) {
+  const rows = new Map();
+  let pending = ids;
+  // Follow only the stored forward links, including after a server restart.
+  for (let depth=0; pending.length && depth<100; depth++) {
+    const placeholders = pending.map(()=>'?').join(',');
+    const result = await db.prepare(`SELECT * FROM qeval_mes_snapshot WHERE lot_id IN (${placeholders})`).bind(...pending).all();
+    const next = new Set();
+    for (const row of result.results) {
+      const summary = JSON.parse(row.data_json);
+      rows.set(row.lot_id, {...summary, syncedAt:row.synced_at});
+      if (validLot(summary.mergedInto)) next.add(summary.mergedInto);
+    }
+    pending = [...next].filter(id=>!rows.has(id));
+  }
+  return rows;
+}
+
+async function refresh(env, ids) {
+  // Only raw MES reads are shared across overlapping requests.
+  const key = JSON.stringify([env.MES_URL, ids]);
+  if (!inflight.has(key)) {
+    inflight.set(key, lookupMesLots(ids.join(' '),env).finally(()=>inflight.delete(key)));
+  }
+  return inflight.get(key);
+}
+
 export async function evaluationMes(request,env,user) {
- const permission = user.role === 'admin' ? {role:'editor',status:'approved'} : await env.DB.prepare('SELECT role,status FROM tech_eval_permissions WHERE user_id=?').bind(user.id).first();
- const reportId=new URL(request.url).searchParams.get('reportId');
- if(reportId){
-  if(user.role!=='admin' && permission?.status && permission.status!=='approved')return Response.json({error:'Forbidden'},{status:403});
-  const report=await env.DB.prepare('SELECT lots_json FROM qeval_mass_evaluation_reports WHERE id=?').bind(Number(reportId)).first();
-  if(!report)return Response.json({error:'Report not found'},{status:404});
-  const ids=[...new Set(JSON.parse(report.lots_json).map(l=>l.lotNo).filter(Boolean))];
-  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='qeval_mes_snapshot'").first();
-  const cached=exists?(await env.DB.prepare('SELECT * FROM qeval_mes_snapshot').all()).results.filter(r=>ids.includes(r.lot_id)):[];
-  const byId=new Map(cached.map(r=>[r.lot_id,r]));
-  const present=()=>({configured:Boolean(env.MES_URL),summaries:ids.flatMap(id=>{
-   const row=byId.get(id);
-   return row?[{...JSON.parse(row.data_json),syncedAt:row.synced_at}]:[];
-  })});
-  if(request.method==='GET')return Response.json(present());
-  if(request.method!=='POST')return Response.json({error:'Method not allowed'},{status:405});
-  const force=new URL(request.url).searchParams.has('refresh');
-  const due=ids.filter(id=>force||!byId.has(id)||Date.now()-Date.parse(byId.get(id).synced_at)>=3600000);
-  try{
-   const fresh=[];
-   for(let i=0;i<due.length;i+=50)fresh.push(...await lookupMesLots(due.slice(i,i+50).join(' '),env));
-   if(fresh.length){
-    await env.DB.prepare('CREATE TABLE IF NOT EXISTS qeval_mes_snapshot(lot_id TEXT PRIMARY KEY,data_json TEXT NOT NULL,synced_at TEXT NOT NULL)').run();
-    const now=new Date().toISOString();
-    await env.DB.batch(fresh.map(s=>env.DB.prepare('INSERT INTO qeval_mes_snapshot VALUES(?,?,?) ON CONFLICT(lot_id) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at').bind(s.lotId,JSON.stringify(s),now)));
-    for(const s of fresh)byId.set(s.lotId,{data_json:JSON.stringify(s),synced_at:now});
-   }
-   return Response.json(present());
-  }catch(error){return Response.json({error:error.message},{status:502});}
- }
- if(new URL(request.url).searchParams.has('batch') && request.method==='POST'){
-  if(permission?.role!=='editor'||permission?.status!=='approved')return Response.json({error:'Forbidden'},{status:403});
-  try{
-   const {lotIds}=await request.json();
-   if(!Array.isArray(lotIds)||lotIds.length>50)throw Error('Invalid LOT list');
-   const summaries=await lookupMesLots(lotIds.join(' '),env);
-   return Response.json({summaries});
-  }catch(error){return Response.json({error:error.message},{status:502});}
- }
- const evaluationId=new URL(request.url).searchParams.get('evaluationId');
- if(evaluationId){
-  if(user.role!=='admin' && permission && permission.status!=='approved')return Response.json({error:'Forbidden'},{status:403});
-  const row=await env.DB.prepare('SELECT lot_no FROM qeval_evaluations WHERE id=?').bind(Number(evaluationId)).first();
-  if(!row)return Response.json({error:'LOT not found'},{status:404});
-  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='qeval_mes_snapshot'").first();
-  const cached=exists?await env.DB.prepare('SELECT * FROM qeval_mes_snapshot WHERE lot_id=?').bind(row.lot_no).first():null;
-  if(request.method==='GET')return Response.json({configured:Boolean(env.MES_URL),summary:cached?JSON.parse(cached.data_json):null,syncedAt:cached?.synced_at||''});
-  if(request.method!=='POST')return Response.json({error:'Method not allowed'},{status:405});
-  if(cached && Date.now()-Date.parse(cached.synced_at)<3600000 && !new URL(request.url).searchParams.has('refresh'))return Response.json({summary:JSON.parse(cached.data_json),syncedAt:cached.synced_at});
-  try{
-   const summaries=await lookupMesLots(row.lot_no,env);
-   await env.DB.prepare('CREATE TABLE IF NOT EXISTS qeval_mes_snapshot(lot_id TEXT PRIMARY KEY,data_json TEXT NOT NULL,synced_at TEXT NOT NULL)').run();
-   const syncedAt=new Date().toISOString();
-   await env.DB.batch(summaries.map(s=>env.DB.prepare('INSERT INTO qeval_mes_snapshot VALUES(?,?,?) ON CONFLICT(lot_id) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at').bind(s.lotId,JSON.stringify(s),syncedAt)));
-   return Response.json({summary:summaries[0],related:summaries.slice(1),syncedAt});
-  }catch(error){return Response.json({error:error.message},{status:502});}
- }
- if(request.method!=='GET' && (permission?.role!=='editor'||permission?.status!=='approved')) return Response.json({error:'Forbidden'},{status:403});
- if(request.method==='GET') {
-  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='qeval_mes_snapshot'").first();
-  if(!exists)return Response.json({summaries:[],syncedAt:''});
-  const rows=(await env.DB.prepare('SELECT data_json,synced_at FROM qeval_mes_snapshot ORDER BY synced_at DESC').all()).results;
-  return Response.json({summaries:rows.map(r=>JSON.parse(r.data_json)),syncedAt:rows[0]?.synced_at||''});
- }
- const saved=await env.DB.prepare('SELECT lot_no FROM qeval_evaluations').all();
- const reports=await env.DB.prepare('SELECT lots_json FROM qeval_mass_evaluation_reports').all();
- const lots=[...new Set([...saved.results.map(r=>r.lot_no),...reports.results.flatMap(r=>JSON.parse(r.lots_json).map(l=>l.lotNo))].filter(Boolean))];
- if(!lots.length) return Response.json({summaries:[],syncedAt:new Date().toISOString()});
- try {
-  const summaries=[];
-  for(let i=0;i<lots.length;i+=50) summaries.push(...await lookupMesLots(lots.slice(i,i+50).join(' '),env));
-  const unique=[...new Map(summaries.map(s=>[s.lotId,s])).values()];
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS qeval_mes_snapshot(lot_id TEXT PRIMARY KEY,data_json TEXT NOT NULL,synced_at TEXT NOT NULL)').run();
-  const syncedAt=new Date().toISOString();
-  await env.DB.batch(unique.map(s=>env.DB.prepare('INSERT INTO qeval_mes_snapshot VALUES(?,?,?) ON CONFLICT(lot_id) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at').bind(s.lotId,JSON.stringify(s),syncedAt)));
-  return Response.json({summaries:unique,syncedAt});
- } catch(error) { return Response.json({error:error.message},{status:502}); }
+  const db=env.DB, params=new URL(request.url).searchParams;
+  const permission = user.role==='admin' ? {role:'editor',status:'approved'} :
+    await db.prepare('SELECT role,status FROM tech_eval_permissions WHERE user_id=?').bind(user.id).first();
+  if(permission && permission.status!=='approved') return reply({error:'Forbidden'},403);
+  const configured=Boolean(env.MES_URL);
+  if(params.has('batch') && request.method==='POST'){
+    if(permission?.role!=='editor') return reply({error:'Forbidden'},403);
+    const ids=(await request.json().catch(()=>null))?.lotIds;
+    if(!Array.isArray(ids)||!ids.length||ids.length>50||!ids.every(validLot)) return reply({error:'Invalid LOT list'},400);
+    if(!configured)return reply({configured},503);
+    try{return reply({summaries:await refresh(env,ids)})}
+    catch{return reply({error:'MES unavailable'},502)}
+  }
+  const report=params.has('reportId');
+  const id=Number(params.get(report?'reportId':'evaluationId'));
+  if(!Number.isSafeInteger(id)||id<1) return reply({error:'Invalid ID'},400);
+  const record=await db.prepare(report?'SELECT lots_json FROM qeval_mass_evaluation_reports WHERE id=?':'SELECT lot_no FROM qeval_evaluations WHERE id=?').bind(id).first();
+  if(!record)return reply({error:'Not found'},404);
+  const source=report?JSON.parse(record.lots_json).map(l=>l.lotNo):[record.lot_no];
+  const ids=[...new Set(source.map(x=>String(x).trim().toUpperCase()))];
+  if(!ids.length||ids.length>500||!ids.every(validLot))return reply({error:'Invalid LOT list'},400);
+  await db.prepare('CREATE TABLE IF NOT EXISTS qeval_mes_snapshot(lot_id TEXT PRIMARY KEY,data_json TEXT NOT NULL,synced_at TEXT NOT NULL)').run();
+  let rows=await cachedRows(db,ids);
+  if(request.method==='POST' && configured){
+    const due=[...new Set([...ids,...rows.keys()])].filter(lot=>params.has('refresh')||!(Date.now()-Date.parse(rows.get(lot)?.syncedAt)<hour));
+    const fresh=new Map();
+    try{
+      for(let i=0;i<due.length;i+=50){
+        const group=due.slice(i,i+50).filter(lot=>!fresh.has(lot));
+        if(group.length)for(const s of await refresh(env,group))fresh.set(s.lotId,s);
+      }
+    }catch{return reply({error:'MES unavailable'},502)}
+    if(fresh.size){
+      const now=new Date().toISOString();
+      await db.batch([...fresh.values()].map(s=>db.prepare('INSERT INTO qeval_mes_snapshot VALUES(?,?,?) ON CONFLICT(lot_id) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at').bind(s.lotId,JSON.stringify(s),now)));
+      rows=await cachedRows(db,ids);
+    }
+  }
+  const related=[...rows.values()].filter(s=>!ids.includes(s.lotId));
+  if(report)return reply({configured,summaries:ids.map(lot=>rows.get(lot)).filter(Boolean),related});
+  const summary=rows.get(ids[0])||null;
+  return reply({configured,summary,related,syncedAt:summary?.syncedAt||''});
 }

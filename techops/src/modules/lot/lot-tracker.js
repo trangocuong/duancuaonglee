@@ -53,7 +53,16 @@ function failureCode(comment) {
 }
 
 function stageMetric(events, steps) {
-  const stage = events.filter(event => steps.includes(event.step));
+  // History is newest first. Never pair a new input with an older output.
+  const latest = events.find(e=>steps.includes(e.step) && ['TrackIn','TrackOut'].includes(e.eventName));
+  if (!latest) return emptyMetric();
+  const stage = [];
+  for (const event of events) {
+    if (event.step !== latest.step) continue;
+    if (event.eventName === 'TrackOut' && event !== latest) break;
+    stage.push(event);
+    if (event.eventName === 'TrackIn') break;
+  }
   const input = stage.find(event => event.eventName === 'TrackIn');
   const output = stage.find(event => event.eventName === 'TrackOut');
   const equipmentEvent = stage.find(event => ['TrackIn', 'TrackOut'].includes(event.eventName) && event.eqp && event.eqp !== '-');
@@ -419,6 +428,7 @@ function validateRelations(value) {
   return value.map(item => ({
     eventName: cleanText(item?.eventName, 40), dateTime: cleanText(item?.dateTime, 100), step: cleanText(item?.step, 20),
     qty: cleanText(item?.qty, 100), changedQty: cleanText(item?.changedQty, 100), relatedLotId: cleanText(item?.relatedLotId, 120),
+    ...(item?.outgoing===true?{outgoing:true}:{}),
   }));
 }
 
@@ -451,6 +461,7 @@ export function validateTrackerPayload(value) {
     if ((runLinkType && !runSourceLotId) || (runLinkType === 'indirect' && !runViaLotId)) throw Error('Invalid RUNID link');
     return {
       lotId, sourceLotId: cleanText(item.sourceLotId || lotId, 120), lotIdSource: cleanText(item.lotIdSource || 'filename', 200),
+      mergedInto: cleanText(item.mergedInto,120),
       sourceKind: cleanText(item.sourceKind || 'See LOT events', 100), mergeTarget: cleanText(item.mergeTarget, 120),
       filename: cleanText(String(item.filename || '').split(/[\\/]/).pop(), 200), partNumber: cleanText(item.partNumber, 500),
       asOf: cleanText(item.asOf, 100), currentQty: cleanText(item.currentQty, 100), initialQty: cleanText(item.initialQty, 100), status: cleanText(item.status, 500),
@@ -616,6 +627,7 @@ function renderReport(summaries, w, esc, lang) {
     <script>(function(){var b=document.querySelector('[data-copy-tracker]');if(!b)return;b.addEventListener('click',async function(){var t=document.getElementById('tracker-report-text');try{await navigator.clipboard.writeText(t.value);document.querySelector('[data-copy-status]').textContent=${JSON.stringify(w.copied)};}catch(e){t.select();}});})();</script>`;
 }
 
+import {linkedAssembly} from './lot-visit.js';
 export async function handleLotTracker(request, env, user, { lang, esc, render }) {
   const url = new URL(request.url), w = trackerWords[lang];
   let notice = '', report = '', status = 200, warnings = [];
@@ -667,6 +679,8 @@ export async function handleLotTracker(request, env, user, { lang, esc, render }
         warnings = runSources.filter(source => !usedRunIds.has(source.lotId)).map(source =>
           `${source.filename}: ${w.runUnlinked} [MERGE_LOT: ${source.mergeLotIds.join(', ') || '-'}]`);
       }
+      const byLot=new Map(summaries.map(s=>[s.lotId,s]));
+      for(const s of summaries)s.smtReceipt=linkedAssembly(s,byLot)?.merge;
       const stepMode = String(form.get('reportMode') || (['preview', 'mes'].includes(action) ? 'steps' : 'fixed')) === 'steps';
       const selection = stepMode ? selectedSteps(form, summaries) : null;
       if (action === 'download') {
@@ -687,10 +701,9 @@ export async function handleLotTracker(request, env, user, { lang, esc, render }
   }
   const saved = Math.max(0, Number.parseInt(url.searchParams.get('saved') || '0', 10) || 0);
   const errorBlock = notice ? `<div id="lot-tracker-error" class="err lot-alert" role="alert" tabindex="-1"><strong>${esc(w.fileError)}</strong><br>${esc(notice.replace(`${w.fileError}: `, ''))}</div>` : '';
-  // 화면 순서(2026-10-04): 지금 쓰는 파일 분석을 먼저 두고, 아직 연결 전인 SWP 조회는 맨 아래에 접어 둔다.
-  const body = `<header class="daily-heading"><div><h2>${esc(w.title)} <span class="status-pill warn">${esc(w.pending)}</span></h2>
+  const body = `<header class="daily-heading"><div><h2>${esc(w.title)}</h2>
     ${saved ? `<p role="status" class="muted notice-pill is-ok">${saved}${esc(w.saved)}</p>` : ''}</div></header>
     <div class="card daily-part lot-upload"><div class="daily-part-head"><h3>${esc(w.upload)}</h3></div><p class="muted lot-guide">${esc(w.guide)}</p>${errorBlock}<form method="post" enctype="multipart/form-data" class="lot-upload-form"><input type="hidden" name="action" value="preview"><input type="file" name="files" accept=".csv,.xls,.xlsx" multiple required aria-label="${esc(w.upload)}"><button>${esc(w.preview)}</button></form></div>${report}
-    <form method="post" class="card"><input type="hidden" name="action" value="mes"><label>${esc(w.lotIds)}<textarea name="lotIds" rows="6" required></textarea></label><button>${esc(w.connect)}</button></form>${notice ? '<script>document.getElementById("lot-tracker-error")?.focus();</script>' : ''}`;
+    <form method="post" class="card"><input type="hidden" name="action" value="mes"><label>${esc(w.lotIds)}<textarea name="lotIds" rows="6" required></textarea></label><button ${env.MES_URL ? "" : "disabled"}>${esc(env.MES_URL ? w.connect : w.pending)}</button></form>${notice ? '<script>document.getElementById("lot-tracker-error")?.focus();</script>' : ''}`;
   return render(body, status);
 }

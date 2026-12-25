@@ -13,82 +13,9 @@ const FLOW = LOT_DICTIONARY.flowWords;
 const FOLLOW_UP_WORDS = LOT_DICTIONARY.followUpWords;
 const WORDS = LOT_DICTIONARY.stepReportWords;
 
-export function timestamp(text) {
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(text);
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4}) (\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
-  if (iso) return Date.UTC(+iso[1], +iso[2] - 1, +iso[3], +iso[4], +iso[5], +(iso[6] || 0));
-  if (us) return Date.UTC(us[3].length === 2 ? 2000 + +us[3] : +us[3], +us[1] - 1, +us[2], +us[4], +us[5], +(us[6] || 0));
-  return null;
-}
-
-export function withoutCancelledEvents(events) {
-  const ordered = events.map((event, index) => ({ event, index, time: timestamp(event.dateTime) }));
-  ordered.sort((a, b) => a.time !== null && b.time !== null && a.time !== b.time ? a.time - b.time : b.index - a.index);
-  const excluded = new Set(), open = new Map(), outputs = new Map();
-  for (const item of ordered) {
-    const eventName = String(item.event.eventName || '');
-    const cancellation = /cancel/i.test(eventName) || /MULTI_OPERATOR_CANCEL/i.test(String(item.event.comment || ''));
-    if (cancellation) {
-      excluded.add(item.index);
-      if (/TrackOutCancel/i.test(eventName)) {
-        const output = outputs.get(item.event.step);
-        if (output) { excluded.add(output.index); if (output.input !== undefined) open.set(item.event.step, output.input); }
-        outputs.delete(item.event.step);
-      }
-      if (/TrackInCancel/i.test(eventName)) {
-        const input = open.get(item.event.step);
-        if (input !== undefined) excluded.add(input);
-        open.delete(item.event.step);
-      }
-      continue;
-    }
-    if (eventName === 'TrackIn') open.set(item.event.step, item.index);
-    if (eventName === 'TrackOut') { outputs.set(item.event.step, { index: item.index, input: open.get(item.event.step) }); open.delete(item.event.step); }
-  }
-  return events.filter((_, index) => !excluded.has(index));
-}
-function qty(value) {
-  const text = String(value ?? '').replace(/,/g, '').trim();
-  return /^\d+(?:\.\d+)?$/.test(text) && Number.isFinite(Number(text)) ? text : '';
-}
-
-// See LOT exports are newest first; reverse order breaks equal-minute ties.
-export function summarizeStepVisits(events) {
-  const ordered = withoutCancelledEvents(events).map((event, index) => ({ ...event, index, time: timestamp(event.dateTime) }));
-  ordered.sort((a, b) => a.time !== null && b.time !== null && a.time !== b.time ? a.time - b.time : b.index - a.index);
-  const steps = new Map();
-  for (const event of ordered) {
-    if (!STEP_PATTERN.test(event.step) || !['TrackIn', 'TrackOut', 'Scrap'].includes(event.eventName)) continue;
-    let visits = steps.get(event.step);
-    if (!visits) { visits = []; steps.set(event.step, visits); }
-    let visit = visits.at(-1);
-    if (event.eventName === 'TrackIn') {
-      if (visit && !visit.outAt) visit.state = 'interrupted';
-      visit = { eqp: '', inAt: event.dateTime, in: qty(event.qty), outAt: '', out: '', failQty: '', failCodes: '', yld: '', state: 'running' };
-      visits.push(visit);
-    } else if (event.eventName === 'TrackOut') {
-      if (!visit || visit.outAt || !visit.inAt) {
-        visit = { eqp: '', inAt: '', in: '', outAt: '', out: '', failQty: '', failCodes: '', yld: '', state: 'outOnly' };
-        visits.push(visit);
-      }
-      visit.outAt = event.dateTime; visit.out = qty(event.qty);
-      visit.state = visit.inAt ? 'completed' : 'outOnly';
-      if (Number(visit.in) > 0 && visit.out !== '') visit.yld = (Number(visit.out) / Number(visit.in) * 100).toFixed(1) + '%';
-    } else {
-      // A scrap outside an open visit cannot be attributed to a paired cycle.
-      if (!visit || visit.outAt || !visit.inAt) continue;
-      const count = Number(qty(event.changedQty));
-      if (count > 0) {
-        visit.failQty = String(Number(visit.failQty || 0) + count);
-        const code = String(event.comment || '').split(/[\/;]/, 1)[0].trim().slice(0, 80) || 'FAIL';
-        visit.failCodes += (visit.failCodes ? '\n' : '') + `${code}*${count}`;
-      }
-    }
-    if (visit && ['TrackIn', 'TrackOut'].includes(event.eventName) && event.eqp && event.eqp !== '-') visit.eqp = event.eqp;
-  }
-  return Object.fromEntries([...steps].filter(([, visits]) => visits.length));
-}
-
+import {timestamp,reportVisit} from './lot-visit.js';
+export {timestamp,reportVisit};
+export {withoutCancelledEvents,summarizeStepVisits} from './lot-visit.js';
 export function isOutgoingSplit(summary, relation) {
   if (relation?.eventName !== 'Split' || !relation.relatedLotId) return false;
   if ((summary?.originSplitLotIds || []).includes(relation.relatedLotId)) return false;
@@ -264,35 +191,6 @@ export function selectedSteps(form, summaries) {
   if (selected.some(step => !options.includes(step))) throw Error('Invalid report step');
   return { route, options, selected: options.filter(step => selected.includes(step)) };
 }
-function mergeFailureValues(...visits) {
-  const failures = visits.filter(Boolean);
-  const failQty = failures.reduce((total, visit) => total + (Number(visit.failQty) || 0), 0);
-  const failCodes = failures.map(visit => visit.failCodes).filter(Boolean).join('\n');
-  return { failQty: failQty ? String(failQty) : '', failCodes };
-}
-export function reportVisit(summary, step) {
-  if (step !== 'SMT') {
-    const visits = summary.steps?.[step] || [];
-    if (!visits.length) return null;
-    return { ...visits.at(-1) };
-  }
-  const m010 = summary.steps?.M010?.at(-1) || null;
-  const m015 = summary.steps?.M015?.at(-1) || null;
-  if (!m010 && !m015) return null;
-  const failures = mergeFailureValues(...(summary.steps?.M010 || []), ...(summary.steps?.M015 || []));
-  // M033 receives individual SMT boards. Use the completed assembly quantity.
-  const assembled = Math.max(0, ...(summary.relations || [])
-    .filter(relation => relation.eventName === 'Merge' && relation.step === 'M033' && Number(relation.qty) > 0)
-    .map(relation => Number(relation.qty) || 0));
-  const input = assembled ? String(assembled + Number(failures.failQty || 0)) : (m010?.in || '');
-  const out = assembled ? String(assembled) : (m015?.out || '');
-  return {
-    eqp: [m010?.eqp, m015?.eqp].filter(Boolean).filter((value, index, values) => values.indexOf(value) === index).join(' → '),
-    inAt: m010?.inAt || '', in: input, outAt: m015?.outAt || '', out,
-    ...failures, yld: Number(input) > 0 && out !== '' ? `${((Number(out) / Number(input)) * 100).toFixed(1)}%` : '',
-  };
-}
-
 export function scrapSummaryMatrix(summaries, selected) {
   const rows = [['LOT NO', 'STEP', 'Visit', 'Track In', 'Track Out', 'IN', 'OUT', 'FAIL QTY', 'SCRAP Code', 'YLD']];
   for (const summary of summaries) for (const step of selected) {

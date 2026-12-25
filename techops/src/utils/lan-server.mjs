@@ -3,6 +3,8 @@ import os from "node:os";
 import worker from "../../worker.js";
 import { getCurrentUser } from "../routes/auth.js";
 import { lanPeer } from "./lan-helpers.js";
+import {rollWork} from "../modules/evaluation-work.js";
+import {businessDateString} from "./helpers.js";
 
 const maxBody=32*1024*1024;
 export function createLanServer(DB) {
@@ -27,7 +29,16 @@ export function createLanServer(DB) {
   function publish(heartbeat=false) {
     for(const stream of streams) refresh(stream,heartbeat).catch(()=>stream.res.destroy());
   }
-  const pulse=setInterval(()=>publish(true),20000);
+  let lastDate="";
+  async function rollover(){
+    const today=businessDateString();
+    if(today!==lastDate&&DB.atomicResponse){
+      try{await rollWork(DB,today);lastDate=today}
+      catch(error){console.error("Q-EVAL daily",error.message)}
+    }
+  }
+  const pulse=setInterval(()=>{publish(true);void rollover()},20000);
+  void rollover();
   pulse.unref();
   const server=http.createServer(async(req,res)=>{
     try {

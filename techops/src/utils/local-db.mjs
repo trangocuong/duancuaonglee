@@ -90,6 +90,7 @@ export function openLocal(preview = false) {
         db.exec(schema.replace(/\b(qeval_|evaluations_lot_no_unique)/g,part+"_$1"));
     }
     db.exec(`CREATE TABLE IF NOT EXISTS tech_eval_permissions (user_id INTEGER PRIMARY KEY REFERENCES techops_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('editor','viewer')), status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','pending','rejected')), approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
+    db.exec(workSchema);
     db.runAudited = installAudit(db);
     db.exec("COMMIT");
   } catch (error) {
@@ -100,6 +101,7 @@ export function openLocal(preview = false) {
   return { db, dbPath: file, DB: adapter(db) };
 }
 
+import {workSchema} from "../modules/evaluation-work.js";
 class LocalStatement {
   constructor(database, sql, access) {
     this.access = access;

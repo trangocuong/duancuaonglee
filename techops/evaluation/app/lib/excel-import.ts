@@ -1,3 +1,4 @@
+import {reportVisit,smtAssembly,summarizeStepVisits,withoutCancelledEvents} from "../../../src/modules/lot/lot-visit.js";
 import { strFromU8, unzipSync } from "fflate";
 
 export type ImportedTimeline = {
@@ -8,6 +9,8 @@ export type ImportedTimeline = {
 };
 
 export type ImportedEvaluation = {
+  sourceSheet?:string;
+  formFactor?:string;
   importMode?: "full" | "process-history";
   evaluationNo: string;
   evaluationType: string;
@@ -97,6 +100,8 @@ const PROCESS_STAGES = [
   { name: "iARTs (M031)", codes: ["M031"] },
   { name: "Router (M033)", codes: ["M033"] },
   { name: "M045", codes: ["M045"] },
+  { name: "M050", codes: ["M050"] },
+  { name: "M055", codes: ["M055"] },
   { name: "Casing (M087/M120)", codes: ["M087", "M120"] },
   { name: "Aging (M100/M111)", codes: ["M100", "M111"] },
   { name: "LED Test (M125)", codes: ["M125"] },
@@ -111,7 +116,25 @@ const formatManualDateTime = (value: string) => value
   ? `${value.slice(0, 4)}/${value.slice(5, 7)}/${value.slice(8, 10)} ${value.slice(11, 19)}`
   : "";
 
-function rowsToProcessHistory(sheetName: string, rows: CellValue[][], warnings: string[]) {
+// Use the same paired visits as MES and LOT Tracker, including cancellations and repeated inputs.
+function seeLotStages(records:any[]){
+  const names:Record<string,string>={TRACKIN:"TrackIn",TRACKOUT:"TrackOut",SCRAP:"Scrap",MERGE:"Merge"};
+  const events=records.map(r=>({step:r.step,eventName:names[r.eventUpper]||r.event,
+    dateTime:r.date,eqp:r.equipment,qty:r.processQty,changedQty:r.changeQty,comment:r.comment}))
+    .sort((a,b)=>b.dateTime.localeCompare(a.dateTime));
+  const summary={steps:summarizeStepVisits(events),relations:withoutCancelledEvents(events).filter((e:any)=>e.eventName==="Merge")};
+  const assembly=smtAssembly(summary);
+  const stagesWithData=PROCESS_STAGES.flatMap(stage=>{
+    const step=stage.codes.includes("M010")?"SMT":stage.codes.filter(code=>summary.steps[code]).at(-1);
+    const v=step&&reportVisit(summary,step,assembly);
+    if(!v)return [];
+    return [{stage:stage.name,equipment:v.eqp,trackIn:formatManualDateTime(v.inAt),trackOut:formatManualDateTime(v.outAt),
+      inputQty:v.in,outputQty:v.out,failCode:v.failCodes.replaceAll("\n"," "),reason:"",failQty:Number(v.failQty)||0,yield:v.yld}];
+  });
+  return {stagesWithData,quantity:Number(assembly?.qty)||Math.max(0,...stagesWithData.map(s=>Number(s.inputQty)||0))};
+}
+
+function rowsToProcessHistory(sheetName: string, rows: CellValue[][], warnings: string[],fileName:string) {
   const headerIndex = rows.findIndex((row) => {
     const cells = row.map((value) => clean(value).toUpperCase());
     return cells.includes("EVENT_NAME") && cells.includes("DATE/TIME") && cells.includes("STEP");
@@ -122,7 +145,7 @@ function rowsToProcessHistory(sheetName: string, rows: CellValue[][], warnings: 
   const dateCol = headers.indexOf("DATE/TIME");
   const stepCol = headers.indexOf("STEP");
   const eqpCol = headers.indexOf("EQP");
-  const changeValueCol = headers.indexOf("CHG_VALS");
+  const lotCol=headers.findIndex(h=>/^LOT[ _]?(ID|NO\.?)$/.test(h));
   const commentCol = headers.indexOf("COMMENT");
   const quantityColumns = headers.map((value, index) => value === "QTY" ? index : -1).filter((index) => index >= 0);
   const processQtyCol = quantityColumns[0] ?? -1;
@@ -136,74 +159,29 @@ function rowsToProcessHistory(sheetName: string, rows: CellValue[][], warnings: 
     dateValue: Number(row[dateCol]) || 0,
     step: clean(row[stepCol]).toUpperCase(),
     equipment: clean(row[eqpCol]),
-    changeValue: clean(row[changeValueCol]).toUpperCase(),
+    lotId: clean(row[lotCol]).toUpperCase(),
     processQty: numberValue(row[processQtyCol]),
     changeQty: numberValue(row[changeQtyCol]),
     comment: clean(row[commentCol]),
   })).filter((record) => record.event && record.step);
-  const lotCandidates = records
-    .filter((record) => /^(SPLIT|MERGE)$/.test(record.eventUpper) && /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{8,14}$/.test(record.changeValue))
-    .sort((a, b) => a.dateValue - b.dateValue);
-  const lotNo = lotCandidates[0]?.changeValue ?? "";
-  if (!lotNo) {
-    warnings.push(`${sheetName}: không xác định được Lot từ sự kiện Split/Merge.`);
-    return { evaluations: [] as ImportedEvaluation[], skipped: records.length };
-  }
+  // CHG_VALS on Split/Merge identifies the other LOT, never the current one.
+  const ids=[...new Set(records.map(r=>r.lotId).filter(Boolean))];
+  if(ids.length>1)throw Error(sheetName+" · LOT ID: "+ids.join(", "));
+  const lotNo=ids[0]||[sheetName,fileName.replace(/\.xlsx$/i,"")].map(s=>s.trim().toUpperCase())
+    .find(s=>/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{8,14}$/.test(s))||"";
   const timelines: ImportedTimeline[] = [];
   let totalFailQty = 0;
   let maximumInput = 0;
-  let previousTrackOutDateValue = 0;
-  for (const stage of PROCESS_STAGES) {
-    const stageRecords = records.filter((record) => stage.codes.includes(record.step)).sort((a, b) => a.dateValue - b.dateValue);
-    if (!stageRecords.length) continue;
-    const trackIn = stageRecords.find((record) => record.eventUpper === "TRACKIN");
-    const trackOut = [...stageRecords].reverse().find((record) => record.eventUpper === "TRACKOUT");
-    const scraps = stageRecords.filter((record) => record.eventUpper === "SCRAP");
-    const failQty = scraps.reduce((sum, record) => sum + (record.changeQty || 0), 0);
-    totalFailQty += failQty;
-    const inferredQty = Math.max(0, ...stageRecords.map((record) => record.processQty));
-    const input = trackIn?.processQty || inferredQty;
-    const output = trackOut?.processQty || Math.max(0, input - failQty);
-    maximumInput = Math.max(maximumInput, input);
-    const equipment = clean((trackOut?.equipment && trackOut.equipment !== "-") ? trackOut.equipment : trackIn?.equipment);
-    const latest = stageRecords.at(-1)!;
-    const terminated = stageRecords.some((record) => record.eventUpper === "TERMINATED");
-    const latestHold = [...stageRecords].reverse().find((record) => record.eventUpper === "HOLD" || record.eventUpper === "RELEASE");
-    const status: ImportedTimeline["status"] = trackOut || terminated
-      ? "Hoàn thành"
-      : latestHold?.eventUpper === "HOLD" ? "Hold" : trackIn ? "Đang thực hiện" : "Chờ thực hiện";
-    const eventDate = trackOut?.date || trackIn?.date || latest.date;
-    if (!eventDate && !failQty && !equipment) continue;
-    const failCode = scraps.map((record) => {
-      const code = record.comment.match(/^\s*([^/;\s]+)/)?.[1] || "Scrap";
-      return `${code}*${record.changeQty || 0}`;
-    }).filter((value) => !value.endsWith("*0")).join(" ");
-    const yieldRate = input ? output / input * 100 : 0;
-    const processingHours = trackIn?.dateValue && trackOut?.dateValue
-      ? (trackOut.dateValue - trackIn.dateValue) * 24
-      : null;
-    const waitingHours = trackIn?.dateValue && previousTrackOutDateValue
-      ? (trackIn.dateValue - previousTrackOutDateValue) * 24
-      : null;
-    timelines.push({
-      stage: stage.name,
-      eventDate: eventDate || new Date().toISOString().slice(0, 19),
-      status,
-      note: [
-        "Nguồn: SEE LOT Excel",
-        trackIn?.date ? `Track In: ${formatManualDateTime(trackIn.date)}` : "",
-        trackOut?.date ? `Track Out: ${formatManualDateTime(trackOut.date)}` : "",
-        processingHours !== null ? `Processing Time: ${processingHours.toFixed(2)} h` : "",
-        equipment ? `EQP: ${equipment}` : "",
-        input ? `Input: ${input}` : "",
-        input ? `Output: ${output}` : "",
-        failCode ? `Fail code: ${failCode}` : "",
-        input ? `Fail Qty: ${failQty}` : "",
-        input ? `Yield: ${yieldRate.toFixed(2)}%` : "",
-        waitingHours !== null ? `Waiting Time: ${waitingHours.toFixed(2)} h` : "",
-      ].filter(Boolean).join(" · "),
-    });
-    if (trackOut?.dateValue) previousTrackOutDateValue = trackOut.dateValue;
+  const {stagesWithData}=seeLotStages(records);
+  for(const v of stagesWithData){
+    totalFailQty+=v.failQty;
+    maximumInput=Math.max(maximumInput,Number(v.inputQty)||0);
+    const stage=PROCESS_STAGES.find(s=>s.name===v.stage)!;
+    const last=records.filter(r=>stage.codes.includes(r.step)&&["HOLD","RELEASE"].includes(r.eventUpper)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+    timelines.push({stage:v.stage,eventDate:(v.trackOut||v.trackIn).replaceAll("/","-").replace(" ","T"),
+      status:last?.eventUpper==="HOLD"?"Hold":v.trackIn&&v.trackOut?"Hoàn thành":"Đang thực hiện",
+      note:["Nguồn: SEE LOT Excel",...Object.entries({"Track In":v.trackIn,"Track Out":v.trackOut,EQP:v.equipment,Input:v.inputQty,Output:v.outputQty,
+        "Fail code":v.failCode,"Fail Qty":v.failQty,Yield:v.yield}).filter(([,value])=>value!=="").map(([key,value])=>key+": "+value)].join(" · ")});
   }
   const unsupportedSteps = [...new Set(records.map((record) => record.step).filter((step) => step && !PROCESS_STAGES.some((stage) => stage.codes.includes(step))))];
   if (unsupportedSteps.length) warnings.push(`${sheetName}: bỏ qua Step chưa có trong Q-EVAL: ${unsupportedSteps.join(", ")}.`);
@@ -219,10 +197,10 @@ function rowsToProcessHistory(sheetName: string, rows: CellValue[][], warnings: 
   return {
     skipped: 0,
     evaluations: [{
-      importMode: "process-history",
+      importMode: "process-history",sourceSheet:sheetName,
       evaluationNo: "", evaluationType: "", evaluationContent: "", lotNo, product: "", density: "", partNo: "",
       quantity: maximumInput, equipment: "", step: lastTimeline.stage, owner: "", startDate: firstDate.slice(0, 10), targetDate: "",
-      status, result: totalFailQty > 0 ? "FAIL" : "-", progress: Math.round(completed / timelines.length * 100), failQty: totalFailQty,
+      status, result: "-", progress: Math.round(completed / timelines.length * 100), failQty: totalFailQty,
       yieldRate: maximumInput ? Number((lastOutput / maximumInput * 100).toFixed(2)) : 0,
       note: `Nguồn: SEE LOT Excel · Manual Steps: ${timelines.map((item) => item.stage).join("|")}`,
       timelines,
@@ -241,6 +219,8 @@ const excelDate = (value: unknown, withTime = false) => {
       return withTime ? date.toISOString().slice(0, 19) : date.toISOString().slice(0, 10);
     }
   }
+  const local=clean(value).match(/^(\d{4})[-/](\d\d)[-/](\d\d)[ T](\d\d:\d\d)(:\d\d(?:\.\d+)?)?$/);
+  if(local)return local[1]+"-"+local[2]+"-"+local[3]+(withTime?"T"+local[4]+(local[5]||":00"):"");
   const parsed = new Date(clean(value));
   if (Number.isNaN(parsed.getTime())) return "";
   return withTime ? parsed.toISOString().slice(0, 19) : parsed.toISOString().slice(0, 10);
@@ -332,7 +312,6 @@ export async function parseSeeWipWorkbook(file: File): Promise<SeeWipDatabase> {
 }
 
 const manualStageName = (step: string) => PROCESS_STAGES.find(stage => stage.codes.includes(step))?.name ?? "";
-const manualDateTime = (value: string) => value ? `${value.slice(0, 4)}/${value.slice(5, 7)}/${value.slice(8, 10)} ${value.slice(11, 19)}` : "";
 const normalizedLane = (equipment: string) => equipment.match(/SM-S[A-G]/i)?.[0]?.toUpperCase() ?? "";
 
 export async function parseSeeLotForManual(file: File): Promise<SeeLotManualPrefill> {
@@ -365,25 +344,10 @@ export async function parseSeeLotForManual(file: File): Promise<SeeLotManualPref
   const smtLot = `${fileLot.slice(0, 4)}000${fileLot.slice(-3)}`;
   const a1 = clean(sheet.rows[0]?.[0]).toUpperCase();
   const partNo = a1.match(/MZ[A-Z0-9-]{10,}/)?.[0] ?? "";
-  const m033TrackIn = records.find(record => record.step === "M033" && record.eventUpper === "TRACKIN");
-  const beforeM033 = records.filter(record => !m033TrackIn || record.dateValue <= m033TrackIn.dateValue);
-  const quantityBeforeM033 = Math.max(0, ...beforeM033.filter(record => record.step === "M033").map(record => record.processQty));
-  const quantity = quantityBeforeM033 || Math.max(0, ...records.map(record => record.processQty));
+  const {quantity,stagesWithData}=seeLotStages(records);
+  if(!stagesWithData.length)throw new Error("Không tìm thấy Track In, Track Out hoặc Scrap trong bảng.");
   const firstTrackIn = records.find(record => record.eventUpper === "TRACKIN");
   const processLane = normalizedLane(records.find(record => ["M010", "M015"].includes(record.step) && record.eventUpper === "TRACKIN")?.equipment ?? "");
-  const stagesWithData = PROCESS_STAGES.map(stage => {
-    const items = records.filter(record => stage.codes.includes(record.step));
-    const trackIn = items.find(record => record.eventUpper === "TRACKIN");
-    const trackOut = [...items].reverse().find(record => record.eventUpper === "TRACKOUT");
-    const scraps = items.filter(record => record.eventUpper === "SCRAP");
-    if (!trackIn && !trackOut && !scraps.length) return null;
-    const specialPreRouterQty = stage.codes.some(code => ["M010", "M015", "M031"].includes(code)) && quantityBeforeM033 > 0;
-    const input = specialPreRouterQty ? quantityBeforeM033 : (trackIn?.processQty || Math.max(0, ...items.map(record => record.processQty)));
-    const failed = scraps.reduce((sum, record) => sum + record.changeQty, 0);
-    const output = specialPreRouterQty ? Math.max(0, input - failed) : (trackOut?.processQty || Math.max(0, input - failed));
-    const failCode = scraps.map(record => `${record.comment.match(/^\s*([^/;\s]+)/)?.[1] || "Scrap"}*${record.changeQty}`).filter(value => !value.endsWith("*0")).join(" ");
-    return { stage: stage.name, equipment: (trackOut?.equipment && trackOut.equipment !== "-") ? trackOut.equipment : (trackIn?.equipment ?? ""), trackIn: manualDateTime(trackIn?.date ?? ""), trackOut: manualDateTime(trackOut?.date ?? ""), inputQty: input ? String(input) : "", outputQty: input ? String(output) : "", failCode, reason: "" };
-  }).filter((stage): stage is NonNullable<typeof stage> => Boolean(stage));
   const lastStageIndex = Math.max(...stagesWithData.map(stage => PROCESS_STAGES.findIndex(candidate => candidate.name === stage.stage)));
   const included = new Set(stagesWithData.map(stage => stage.stage));
   const futureStages = PROCESS_STAGES.slice(lastStageIndex + 1).filter(stage => !included.has(stage.name)).map(stage => ({ stage: stage.name, equipment: "", trackIn: "", trackOut: "", inputQty: "", outputQty: "", failCode: "", reason: "" }));
@@ -427,29 +391,9 @@ export function parseSeeLotTableForManual(partNumber: string, lotIdentifier: str
     };
   }).filter(record => record.event && record.step).sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.order - b.order);
   if (!records.length) throw new Error("Bảng Update See Lot chưa có dữ liệu công đoạn hợp lệ.");
-  const m033TrackIn = records.find(record => record.step === "M033" && record.eventUpper === "TRACKIN");
-  const beforeM033 = records.filter(record => !m033TrackIn || record.order <= m033TrackIn.order);
-  const quantityBeforeM033 = Math.max(0, ...beforeM033.filter(record => record.step === "M033").map(record => record.processQty));
-  const quantity = quantityBeforeM033 || Math.max(0, ...records.map(record => record.processQty));
+  const {quantity,stagesWithData}=seeLotStages(records);
   const firstTrackIn = records.find(record => record.eventUpper === "TRACKIN");
   const processLane = normalizedLane(records.find(record => ["M010", "M015"].includes(record.step) && record.eventUpper === "TRACKIN")?.equipment ?? "");
-  const stagesWithData = PROCESS_STAGES.map(stage => {
-    const items = records.filter(record => stage.codes.includes(record.step));
-    const trackIn = items.find(record => record.eventUpper === "TRACKIN");
-    const trackOut = [...items].reverse().find(record => record.eventUpper === "TRACKOUT");
-    const scraps = items.filter(record => record.eventUpper === "SCRAP");
-    if (!trackIn && !trackOut && !scraps.length) return null;
-    const specialPreRouterQty = stage.codes.some(code => ["M010", "M015", "M031"].includes(code)) && quantityBeforeM033 > 0;
-    const input = specialPreRouterQty ? quantityBeforeM033 : (trackIn?.processQty || Math.max(0, ...items.map(record => record.processQty)));
-    const failed = scraps.reduce((sum, record) => sum + record.changeQty, 0);
-    const output = specialPreRouterQty ? Math.max(0, input - failed) : (trackOut?.processQty || Math.max(0, input - failed));
-    const failCode = scraps.map(record => `${record.comment.match(/^\s*([^/;\s]+)/)?.[1] || "Scrap"}*${record.changeQty}`).filter(value => !value.endsWith("*0")).join(" ");
-    return {
-      stage: stage.name, equipment: (trackOut?.equipment && trackOut.equipment !== "-") ? trackOut.equipment : (trackIn?.equipment ?? ""),
-      trackIn: manualDateTime(trackIn?.date ?? ""), trackOut: manualDateTime(trackOut?.date ?? ""),
-      inputQty: input ? String(input) : "", outputQty: input ? String(output) : "", failCode, reason: "",
-    };
-  }).filter((stage): stage is NonNullable<typeof stage> => Boolean(stage));
   if (!stagesWithData.length) throw new Error("Không tìm thấy Track In, Track Out hoặc Scrap trong bảng.");
   const lastStageIndex = Math.max(...stagesWithData.map(stage => PROCESS_STAGES.findIndex(candidate => candidate.name === stage.stage)));
   const included = new Set(stagesWithData.map(stage => stage.stage));
@@ -541,6 +485,7 @@ function rowsToEvaluations(sheetName: string, rows: CellValue[][], warnings: str
     const classification = clean(row[base.classification]), destiny = clean(row[base.destiny]), failCode = clean(row[base.failCode]);
     evaluations.push({
       evaluationNo: clean(row[base.no]), evaluationType, evaluationContent: [classification, destiny].filter(Boolean).join(" · "), lotNo, product,
+      formFactor:clean(row[header("Form Factor")]||row[header("F/F")]),
       density: clean(row[base.density]), partNo: clean(row[base.partNo]), quantity, equipment: clean(row[base.lane]), step: clean(row[base.lotCurrent]), owner: "",
       startDate, targetDate, status, result, progress, failQty,
       yieldRate: quantity ? Number((((quantity - failQty) / quantity) * 100).toFixed(2)) : 0,
@@ -577,16 +522,13 @@ export async function parseEvaluationWorkbook(file: File): Promise<WorkbookImpor
     const xml = decoder(archive[normalizedTarget]);
     if (!xml) continue;
     const rows = parseWorksheet(xml, sharedStrings);
-    const parsed = normalizeType(sheet.name)
+    const parsed = normalizeType(sheet.name)&&!rows.some(row=>row.some(cell=>clean(cell).toUpperCase()==="EVENT_NAME"))
       ? rowsToEvaluations(sheet.name, rows, warnings)
-      : rowsToProcessHistory(sheet.name, rows, warnings);
+      : rowsToProcessHistory(sheet.name, rows, warnings,file.name);
     if (parsed.evaluations.length) importedSheets.push(sheet.name);
     evaluations.push(...parsed.evaluations);
     skippedRows += parsed.skipped;
   }
   if (!evaluations.length) throw new Error("Không tìm thấy dữ liệu đánh giá hoặc lịch sử công đoạn hợp lệ trong file Excel.");
-  const unique = new Map<string, ImportedEvaluation>();
-  for (const evaluation of evaluations) unique.set(evaluation.lotNo, evaluation);
-  if (unique.size !== evaluations.length) warnings.push(`Có ${evaluations.length - unique.size} Lot trùng; dữ liệu ở dòng cuối được sử dụng.`);
-  return { fileName: file.name, sheets: importedSheets, evaluations: [...unique.values()], skippedRows, warnings };
+  return { fileName: file.name, sheets: importedSheets, evaluations, skippedRows, warnings };
 }

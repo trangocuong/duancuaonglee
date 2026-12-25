@@ -51,6 +51,26 @@ export async function testLotSteps({ check, env, viewerHeaders }) {
   const matrix = stepReportMatrix([summary], ['M055']);
   check('step report shows latest visit without stale previous completion', matrix[0][3] === 'M055' && matrix[2][4] === '98' && matrix[2][5] === '' && matrix[2][8] === '');
   const smtMatrix = stepReportMatrix([summary], ['SMT']);
+  const assembly={...summary,relations:[
+    {eventName:"Merge",step:"M033",qty:"1600",dateTime:"2026-09-20 10:31"},
+    {eventName:"Merge",step:"M033",qty:"1500",dateTime:"2026-09-20 08:59:58.100005"},
+    {eventName:"Merge",step:"M033",qty:"1494",dateTime:"2026-09-20 08:59:58.100001"}
+  ],steps:summarizeStepVisits([
+    event("TrackOut","2026-09-20 10:00","1497","M033"),
+    event("Scrap","2026-09-20 09:30","1497","M033",{changedQty:"3",comment:"ROUTER/test"}),
+    event("TrackIn","2026-09-20 09:00","1500","M033"),
+    event("TrackOut","2026-09-20 08:00","6","M015"),
+    event("TrackIn","2026-09-20 07:30","6","M015"),
+    event("TrackOut","2026-09-20 07:20","6","M010"),
+    event("Scrap","2026-09-20 07:10","6","M010",{changedQty:"2",comment:"BOARD/test"}),
+    event("TrackIn","2026-09-20 07:00","8","M010")
+  ])};
+  const assembledBook=read(stepReportWorkbook([assembly],["SMT","M033"],"vi"),{type:"array"});
+  const values=utils.sheet_to_json(assembledBook.Sheets["LOT Steps"],{header:1})[2];
+  const historyRows=utils.sheet_to_json(assembledBook.Sheets["Track History"],{header:1});
+  check("SMT uses cumulative M033 Merge before router processing",values.slice(4,9).join("|")==="1502|1500|2|BOARD*2|99.9%");
+  check("Router has separate fail and yield",values.slice(10,15).join("|")==="1500|1497|3|ROUTER*3|99.8%");
+  check("Merge time never replaces SMT or router track time",historyRows[1][4]==="2026-09-20 07:00"&&historyRows[1][6]==="2026-09-20 08:00"&&historyRows[2][4]==="2026-09-20 09:00"&&historyRows[2][6]==="2026-09-20 10:00");
   check('SMT uses M010 Track In and M015 Track Out as a single report step', smtMatrix[0][3] === 'SMT' && smtMatrix[2][4] === '6' && smtMatrix[2][5] === '6' && smtMatrix[2][8] === '100.0%');
   check('step report labels use FAIL quantity and SCRAP code without per-step state', matrix[1].join(',') === ',,,EQP,IN,OUT,FAIL,SCRAP,YLD' && !matrix.flat().includes('State'));
   const book = read(stepReportWorkbook([summary], ['M055'], 'ko'), { type: 'array' });
